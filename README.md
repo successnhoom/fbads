@@ -144,6 +144,7 @@ tests/                  unit tests: npm test
 | `meta-ads-mcp-launch` | สร้างและเปิดแคมเปญผ่าน Meta Ads MCP (ตัวเชื่อมต่อ Facebook Ads) ทีละขั้น พร้อมจุดที่มักพลาด | sepivip/meta-ads-skill |
 | `meta-ads-api-guide` | เขียน/แก้โค้ดที่เรียก Marketing API: rate limit, error code, ฟิลด์ที่ถูกยกเลิก, กับดักที่พบบ่อย | YSY-99/meta-ads-api-field-guide |
 | `meta-ads-decision-system` | ตัดสินใจ หยุด/คงไว้/สเกล ด้วยเกณฑ์ตัวเลข และแนวทางครีเอทีฟยุค Andromeda | coreyhaines31/marketingskills |
+| `meta-ads-audit` | ตรวจสุขภาพบัญชีก่อนยิงและระหว่างยิง: Pixel, Conversions API, attribution, โครงสร้าง, การจัดสรรงบ | AgriciDaniel/claude-ads (เฉพาะส่วน Meta) |
 
 ความรู้จาก skill เหล่านี้ถูกนำมาใส่ในระบบออโต้ของแอปด้วย:
 
