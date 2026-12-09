@@ -67,7 +67,10 @@ export function analyzeSignals(e: EntityWithMetrics, s: RuleSettings, lookbackDa
     notes.push("ใช้งบแล้วแต่ยังไม่มีผลลัพธ์");
   }
 
-  if (s.targetCpa && m.cpa > 0) {
+  // เป้า CPA ใช้กับผลลัพธ์เชิงการกระทำ (ซื้อ ลีด ข้อความ คลิก) ไม่ใช้กับ ad set การรับรู้ที่ "ผลลัพธ์" คือจำนวนคนเข้าถึง
+  const cpaComparable = m.resultType !== "reach";
+  if (!cpaComparable) notes.push("ad set การรับรู้ (วัดที่การเข้าถึง) ไม่นำไปเทียบกับเป้า CPA");
+  if (cpaComparable && s.targetCpa && m.cpa > 0) {
     const ratio = m.cpa / s.targetCpa;
     if (ratio <= 0.8) { tags.push("cpa_great"); notes.push(`CPA ${m.cpa.toFixed(0)} ต่ำกว่าเป้า ${s.targetCpa} มาก (${(ratio * 100).toFixed(0)}%)`); }
     else if (ratio <= 1.0) { tags.push("cpa_ok"); notes.push(`CPA ${m.cpa.toFixed(0)} อยู่ในเป้า`); }

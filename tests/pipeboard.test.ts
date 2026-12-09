@@ -15,7 +15,7 @@ function start(port: number, env: Record<string, string> = {}) {
 }
 before(async () => {
   await start(3998);
-  await start(3997, { MOCK_SSE: "1", MOCK_REQUIRE_INIT: "1" });
+  await start(3997, { MOCK_SSE: "1", MOCK_REQUIRE_INIT: "1", MOCK_LEGACY: "1" });
 });
 after(() => servers.forEach((s) => s.kill()));
 
@@ -25,7 +25,7 @@ async function client(port: number, token = "pb_test_token", accountId = "act_77
   return new PipeboardMetaClient(token, accountId);
 }
 
-for (const [label, port] of [["JSON", 3998], ["SSE + initialize", 3997]] as const) {
+for (const [label, port] of [["JSON รูปแบบบริการจริง", 3998], ["SSE + initialize + รุ่นไม่มี time_breakdown", 3997]] as const) {
   test(`[${label}] อ่านบัญชี โครงสร้าง และ insights`, async () => {
     const c = await client(port);
     const accounts = await c.adAccounts();
@@ -41,6 +41,14 @@ for (const [label, port] of [["JSON", 3998], ["SSE + initialize", 3997]] as cons
     assert.equal(daily[0].spend, "880");
     const byAdset = await c.insights("act_777", { level: "adset", since: "2026-01-01", until: "2026-01-07" });
     assert.equal(byAdset.find((r) => r.adset_id === "as1")!.spend, String(480 * 7));
+    if (port === 3998) {
+      // บริการจริง: ตัวเลขรายวันของแต่ละ ad set มาจาก segmented_metrics (หลายแถวต่อวัน)
+      const adsetDaily = await c.insights("act_777", { level: "adset", since: "2026-01-01", until: "2026-01-02", daily: true });
+      assert.equal(adsetDaily.filter((r) => r.adset_id === "as1").length, 2);
+      assert.equal(adsetDaily.find((r) => r.adset_id === "as2" && r.date_start === "2026-01-02")!.spend, "400");
+      assert.equal((await c.pixels("act_777"))[0].id, "px9");
+      assert.equal((await c.customAudiences("act_777"))[0].subtype, "CUSTOM");
+    }
   });
 }
 

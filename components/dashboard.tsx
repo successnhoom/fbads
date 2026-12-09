@@ -84,7 +84,11 @@ export function KpiRow({ m, prev, daily, currency }: { m: Metrics; prev?: Metric
     <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
       <KpiTile label="ใช้จ่าย" value={fmtMoney(m.spend, currency)} change={ch("spend")} series={s("spend")} />
       <KpiTile label={resultLabel(m.resultType)} value={fmtNum(m.results)} change={ch("results")} series={s("results")} color="hsl(170 80% 50%)" />
-      <KpiTile label="ต้นทุน/ผลลัพธ์" value={m.cpa ? fmtMoney(m.cpa, currency) : "-"} change={m.cpa ? ch("cpa") : undefined} invert series={s("cpa")} color="hsl(38 95% 58%)" />
+      {m.resultType === "reach" ? (
+        <KpiTile label="ต้นทุน/เข้าถึง 1,000 คน" value={m.cpa ? fmtMoney(m.cpa * 1000, currency) : "-"} change={m.cpa ? ch("cpa") : undefined} invert series={s("cpa").map((v) => v * 1000)} color="hsl(38 95% 58%)" />
+      ) : (
+        <KpiTile label="ต้นทุน/ผลลัพธ์" value={m.cpa ? fmtMoney(m.cpa, currency) : "-"} change={m.cpa ? ch("cpa") : undefined} invert series={s("cpa")} color="hsl(38 95% 58%)" />
+      )}
       <KpiTile label="ROAS" value={m.roas ? `${m.roas.toFixed(2)}x` : "-"} change={m.roas ? ch("roas") : undefined} series={s("roas")} color="hsl(320 90% 65%)" hint={m.revenue ? `ยอดขาย ${fmtMoney(m.revenue, currency)}` : undefined} />
       <KpiTile label="CTR" value={fmtPct(m.ctr)} change={ch("ctr")} series={s("ctr")} color="hsl(200 95% 60%)" />
       <KpiTile label="ความถี่" value={m.frequency.toFixed(2)} change={ch("frequency")} invert series={s("frequency")} color="hsl(280 80% 65%)" hint={`เข้าถึง ${fmtNum(m.reach)} คน`} />
@@ -258,7 +262,7 @@ export function EntityRow({ e, currency, onChanged, targetCpa }: { e: EntityWith
       <div className="mt-3 grid grid-cols-3 gap-2 text-sm md:grid-cols-6">
         <Stat label="ใช้จ่าย" value={fmtMoney(m.spend, currency)} />
         <Stat label={resultLabel(m.resultType)} value={fmtNum(m.results)} />
-        <Stat label="ต้นทุน/ผล" value={m.cpa ? fmtMoney(m.cpa, currency) : "-"} className={cpaTone} />
+        {m.resultType === "reach" ? <Stat label="ต้นทุน/1,000 คน" value={m.cpa ? fmtMoney(m.cpa * 1000, currency) : "-"} /> : <Stat label="ต้นทุน/ผล" value={m.cpa ? fmtMoney(m.cpa, currency) : "-"} className={cpaTone} />}
         <Stat label="ROAS" value={m.roas ? `${m.roas.toFixed(2)}x` : "-"} />
         <Stat label="CTR" value={fmtPct(m.ctr)} />
         <Stat label="ความถี่" value={m.frequency.toFixed(2)} className={m.frequency >= 3.5 ? "text-amber-300" : ""} />

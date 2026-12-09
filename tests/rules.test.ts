@@ -138,3 +138,24 @@ test("ผลลัพธ์น้อยกว่า ~50/สัปดาห์ �
   const many = analyzeSignals(adset("b", 4000, 8000, 200), settings, 7);
   assert.ok(!many.tags.includes("low_volume"));
 });
+
+// ---------- พบจากบัญชีจริง: ad set การรับรู้ ----------
+import { buildBrief } from "../lib/summary";
+import type { AccountSnapshot } from "../lib/meta/data";
+
+test("ad set การรับรู้ (ผลลัพธ์ = คนเข้าถึง) ไม่ถูกเทียบกับเป้า CPA จึงไม่ถูกเพิ่มงบเพราะ CPA ดูถูกมาก", () => {
+  const reach = adset("r", 100, 645, 65140, { resultType: "reach", reach: 65140, cpa: 645 / 65140 });
+  const sig = analyzeSignals(reach, settings, 7);
+  assert.ok(!sig.tags.includes("cpa_great"));
+  assert.equal(ruleBasedProposal(reach, settings, sig).actionType, "keep");
+});
+
+test("สรุปของบัญชีที่ยิงแต่การรับรู้ รายงานเป็นต้นทุนต่อการเข้าถึง 1,000 คน และไม่เตือน CTR ต่ำ", () => {
+  const m = { ...emptyMetrics("reach"), spend: 645, impressions: 66410, reach: 65140, clicks: 119, ctr: 0.18, results: 65140, cpa: 645 / 65140, frequency: 1.02 };
+  const snap = { account: { id: "a", name: "a", level: "account", metrics: m, prevMetrics: { ...m, spend: 634, reach: 57000 } }, campaigns: [], adsets: [], ads: [], breakdowns: { ageGender: [], placement: [] } } as unknown as AccountSnapshot;
+  const b = buildBrief(snap, { cpa: 80 });
+  assert.match(b.headline, /การรับรู้เข้าถึง 65,140 คน/);
+  assert.ok(b.bullets.some((x) => /9\.90 บาทต่อการเข้าถึง 1,000 คน/.test(x.text)));
+  assert.ok(!b.bullets.some((x) => /CTR/.test(x.text)));
+  assert.ok(!b.bullets.some((x) => /ต่ำกว่าเป้า/.test(x.text)));
+});

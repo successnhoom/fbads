@@ -6,6 +6,8 @@ const PORT = Number(process.argv[2] || 3998);
 const TOKEN = "pb_test_token";
 const SSE = process.env.MOCK_SSE === "1";
 const REQUIRE_INIT = process.env.MOCK_REQUIRE_INIT === "1";
+// MOCK_LEGACY=1 = เซิร์ฟเวอร์รุ่นที่ไม่รู้จัก time_breakdown (ทดสอบทางสำรองของตัวเชื่อม)
+const LEGACY = process.env.MOCK_LEGACY === "1";
 const sessions = new Set();
 export const calls = [];
 
@@ -22,7 +24,18 @@ const ads = [{ id: "ad1", name: "Ad A", adset_id: "as1", campaign_id: "c1", stat
 const perf = { as1: [480, 9], as2: [400, 4], as3: [0, 0] };
 
 function insights(a) {
-  const tr = typeof a.time_range === "object" ? a.time_range : { since: "2026-01-01", until: "2026-01-07" };
+  const range = typeof a.time_range === "object" ? a.time_range : { since: "2026-01-01", until: "2026-01-07" };
+  if (a.time_breakdown === "day" && !LEGACY) {
+    // รูปแบบเดียวกับบริการจริง: หนึ่ง segment ต่อวัน, metrics เป็น object เมื่อมีแถวเดียว และเป็น array เมื่อมีหลายแถว
+    const segs = [];
+    for (let d = new Date(range.since); d <= new Date(range.until); d.setUTCDate(d.getUTCDate() + 1)) {
+      const day = d.toISOString().slice(0, 10);
+      const rows = insights({ ...a, time_breakdown: undefined, time_range: { since: day, until: day } }).data;
+      segs.push({ period: day, period_start: day, period_end: day, metrics: rows.length === 1 ? rows[0] : rows });
+    }
+    return { object_id: a.object_id, level: a.level, time_breakdown: "day", total_segments: segs.length, segmented_metrics: segs };
+  }
+  const tr = range;
   const days = Math.round((new Date(tr.until) - new Date(tr.since)) / 86400000) + 1;
   const level = a.level || "account";
   const groups = level === "account" ? [null] : level === "campaign" ? campaigns : level === "adset" ? adsets : ads;
@@ -51,7 +64,10 @@ const tools = {
   get_ad_accounts: () => ({ data: [{ id: "act_777", account_id: "777", name: "ร้านผ่าน Pipeboard", currency: "THB", account_status: 1 }] }),
   get_account_pages: () => ({ data: [{ id: "page9", name: "เพจ Pipeboard" }] }),
   get_campaigns: () => ({ data: campaigns }),
-  get_adsets: () => ({ data: adsets }),
+  get_pixels: () => ({ data: [{ id: "px9", name: "Pixel PB" }] }),
+  get_custom_audiences: () => ({ audiences: [{ id: "ca9", name: "ลูกค้าเดิม", subtype: "CUSTOM", approximate_count_lower_bound: 1000 }] }),
+  // บริการจริงส่ง effective_status เฉพาะเมื่อขอผ่าน fields
+  get_adsets: (a) => ({ data: adsets.map((x) => (String(a.fields || "").includes("effective_status") ? { ...x, effective_status: x.status === "ACTIVE" && campaigns.find((c) => c.id === x.campaign_id)?.status !== "ACTIVE" ? "CAMPAIGN_PAUSED" : x.status } : x)) }),
   get_ads: () => ({ data: ads }),
   get_insights: insights,
   search_interests: (a) => ({ data: [{ id: "6003", name: a.query, audience_size_upper_bound: 1000000 }] }),

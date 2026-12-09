@@ -5,10 +5,11 @@
  * Pipeboard เปิดเป็น MCP server แบบ streamable HTTP (JSON-RPC 2.0) ที่ https://meta-ads.mcp.pipeboard.co/
  * คลาสนี้แปลงเมธอดของ MetaClient ให้เป็นการเรียก tool ของ Pipeboard
  *
- * ข้อจำกัดเทียบกับการต่อ Graph API ตรง:
- * - ไม่มี time_increment → กราฟรายวันระดับบัญชีใช้การเรียกทีละวัน, ระดับ ad set ได้เฉพาะยอดรวมของช่วง
- * - ไม่มี tool สำหรับ pixel / custom audience / lookalike
- * - การลบใช้การตั้ง status = DELETED
+ * ตรวจกับบริการจริงเมื่อ 2026-12-09 (143 tools): รองรับตัวเลขรายวัน (time_breakdown), pixel,
+ * custom audience และ lookalike ข้อจำกัดที่เหลือ:
+ * - ไม่มี tool ลบ campaign/ad set/ad โดยตรง → ใช้การตั้ง status = DELETED
+ * - get_adsets ไม่มี cursor หน้าถัดไป → ดึงได้สูงสุด 500 ad set ต่อบัญชี
+ * - การสร้างโฆษณาต้องมีรูปภาพ (URL หรือ hash)
  */
 import { MetaApiError, MetaClient, toMinor } from "./client";
 import type { MetaAd, MetaAdAccount, MetaAdSet, MetaCampaign, MetaInsightRow, ReachEstimate, TargetingInterest, TargetingSpec } from "./types";
@@ -16,6 +17,10 @@ import type { MetaAd, MetaAdAccount, MetaAdSet, MetaCampaign, MetaInsightRow, Re
 export const PIPEBOARD_PREFIX = "pipeboard:";
 const DEFAULT_URL = "https://meta-ads.mcp.pipeboard.co/";
 const READ_CACHE_MS = 60_000;
+
+const ADSET_FIELDS = "id,name,campaign_id,status,effective_status,daily_budget,lifetime_budget,optimization_goal,billing_event,bid_amount,start_time,end_time";
+const AD_FIELDS = "id,name,adset_id,campaign_id,status,effective_status,creative{id,name,thumbnail_url}";
+const EXTRA_INSIGHT_FIELDS = ["objective", "purchase_roas"];
 
 type Json = Record<string, unknown>;
 export type EntityType = "campaign" | "adset" | "ad";
@@ -202,11 +207,15 @@ export class PipeboardMetaClient extends MetaClient {
     const r = await this.tool<{ data?: Array<{ id: string; name?: string }>; pages?: Array<{ id: string; name?: string }> }>("get_account_pages", { account_id: this.accountId }, { cacheable: true }).catch(() => ({}) as { data?: []; pages?: [] });
     return (r.data || r.pages || []).filter((p) => p?.id).map((p) => ({ id: String(p.id), name: String(p.name || p.id) }));
   }
-  override async pixels() {
-    return [];
+  override async pixels(accountId?: string) {
+    const r = await this.tool<{ data?: Array<{ id: string; name?: string }> }>("get_pixels", { account_id: this.acct(accountId) }, { cacheable: true }).catch(() => ({}) as { data?: [] });
+    return (r.data || []).filter((p) => p?.id).map((p) => ({ id: String(p.id), name: String(p.name || p.id) }));
   }
-  override async customAudiences() {
-    return [];
+  override async customAudiences(accountId?: string) {
+    const r = await this.tool<{ audiences?: Json[]; data?: Json[] }>("get_custom_audiences", { account_id: this.acct(accountId), limit: 100 }, { cacheable: true }).catch(() => ({}) as { audiences?: Json[]; data?: Json[] });
+    return (r.audiences || r.data || [])
+      .filter((a) => a?.id)
+      .map((a) => ({ id: String(a.id), name: String(a.name || a.id), subtype: String(a.subtype || ""), approximate_count_lower_bound: a.approximate_count_lower_bound === undefined ? undefined : Number(a.approximate_count_lower_bound) }));
   }
 
   // ---------- โครงสร้าง ----------
@@ -216,7 +225,7 @@ export class PipeboardMetaClient extends MetaClient {
   }
 
   override async adSets(accountId: string): Promise<MetaAdSet[]> {
-    const [rows, camps] = await Promise.all([this.list<MetaAdSet>("get_adsets", { account_id: accountId, limit: 200 }), this.campaigns(accountId)]);
+    const [rows, camps] = await Promise.all([this.list<MetaAdSet>("get_adsets", { account_id: accountId, limit: 500, fields: ADSET_FIELDS }, 1), this.campaigns(accountId)]);
     const campStatus = new Map(camps.map((c) => [c.id, c.status]));
     return rows
       .filter((a) => a.status !== "DELETED" && a.status !== "ARCHIVED" && campStatus.has(a.campaign_id))
@@ -228,7 +237,7 @@ export class PipeboardMetaClient extends MetaClient {
   }
 
   override async ads(accountId: string): Promise<MetaAd[]> {
-    const rows = await this.list<MetaAd>("get_ads", { account_id: accountId, limit: 200 });
+    const rows = await this.list<MetaAd>("get_ads", { account_id: accountId, limit: 200, fields: AD_FIELDS });
     return rows.filter((a) => a.status !== "DELETED" && a.status !== "ARCHIVED").map((a) => ({ ...a, effective_status: a.effective_status || a.status }));
   }
 
@@ -237,19 +246,34 @@ export class PipeboardMetaClient extends MetaClient {
     accountId: string,
     opts: { level: "account" | "campaign" | "adset" | "ad"; since: string; until: string; daily?: boolean; breakdowns?: string[] },
   ): Promise<MetaInsightRow[]> {
-    const call = (since: string, until: string) =>
-      this.list<MetaInsightRow>("get_insights", { object_id: accountId, level: opts.level, time_range: { since, until }, breakdown: opts.breakdowns?.join(","), limit: 500 });
+    const base = { object_id: accountId, level: opts.level, breakdown: opts.breakdowns?.join(","), limit: 500, fields: EXTRA_INSIGHT_FIELDS };
+    const call = (since: string, until: string) => this.list<MetaInsightRow>("get_insights", { ...base, time_range: { since, until } });
 
-    // ไม่มี time_increment: รายวันระดับบัญชีเรียกทีละวัน (สูงสุด 31 วัน) ระดับอื่นคืนยอดรวมของช่วง
-    if (opts.daily && opts.level === "account") {
-      const days: string[] = [];
-      for (let d = new Date(`${opts.since}T00:00:00Z`); d <= new Date(`${opts.until}T00:00:00Z`) && days.length < 31; d.setUTCDate(d.getUTCDate() + 1)) days.push(d.toISOString().slice(0, 10));
-      const out: MetaInsightRow[] = [];
-      for (const day of days) {
-        const rows = await call(day, day);
-        out.push(...rows.map((r) => ({ ...r, date_start: r.date_start || day, date_stop: r.date_stop || day })));
+    if (opts.daily) {
+      // รายวัน: time_breakdown=day ตอบเป็น { segmented_metrics: [{ period, metrics: row | row[] }] } (สูงสุด 90 วันต่อครั้ง)
+      const r = await this.tool<{ segmented_metrics?: Array<{ period?: string; period_start?: string; metrics?: MetaInsightRow | MetaInsightRow[] }>; data?: MetaInsightRow[] }>(
+        "get_insights",
+        { ...base, time_range: { since: opts.since, until: opts.until }, time_breakdown: "day" },
+        { cacheable: true },
+      );
+      if (Array.isArray(r?.segmented_metrics)) {
+        const out: MetaInsightRow[] = [];
+        for (const seg of r.segmented_metrics) {
+          const day = seg.period_start || seg.period || opts.since;
+          const rows = Array.isArray(seg.metrics) ? seg.metrics : seg.metrics ? [seg.metrics] : [];
+          for (const row of rows) if (row && Object.keys(row).length) out.push({ ...row, date_start: row.date_start || day, date_stop: row.date_stop || day });
+        }
+        return out;
       }
-      return out;
+      // เซิร์ฟเวอร์ที่ไม่รู้จัก time_breakdown: ระดับบัญชีเรียกทีละวัน ระดับอื่นคืนยอดรวมของช่วง
+      if (opts.level === "account") {
+        const out: MetaInsightRow[] = [];
+        for (let d = new Date(`${opts.since}T00:00:00Z`), n = 0; d <= new Date(`${opts.until}T00:00:00Z`) && n < 31; d.setUTCDate(d.getUTCDate() + 1), n++) {
+          const day = d.toISOString().slice(0, 10);
+          out.push(...(await call(day, day)).map((x) => ({ ...x, date_start: x.date_start || day, date_stop: x.date_stop || day })));
+        }
+        return out;
+      }
     }
     const rows = await call(opts.since, opts.until);
     return rows.map((r) => ({ ...r, date_start: r.date_start || opts.since, date_stop: r.date_stop || opts.until }));
@@ -377,7 +401,8 @@ export class PipeboardMetaClient extends MetaClient {
     return { id: this.idOf(r, "ad") };
   }
 
-  override async createLookalike(): Promise<{ id: string }> {
-    throw new Error("การสร้าง Lookalike ยังไม่รองรับผ่าน Pipeboard");
+  override async createLookalike(accountId: string, p: { name: string; sourceAudienceId: string; country: string; ratio?: number }) {
+    const r = await this.tool<Json>("create_lookalike_audience", { account_id: accountId, name: p.name, origin_audience_id: p.sourceAudienceId, country: p.country, ratio: p.ratio ?? 0.01 });
+    return { id: this.idOf(r, "audience") };
   }
 }

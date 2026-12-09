@@ -18,8 +18,12 @@ const money = (n: number) => Math.round(n).toLocaleString("th-TH");
 const resultLabel = (t: string) =>
   ({ purchase: "การซื้อ", lead: "ลีด", messaging: "ข้อความ", link_click: "คลิก", post_engagement: "การมีส่วนร่วม", reach: "การเข้าถึง", app_install: "ติดตั้งแอป", mixed: "ผลลัพธ์" } as Record<string, string>)[t] || "ผลลัพธ์";
 
+/** แคมเปญการรับรู้: "ผลลัพธ์" คือจำนวนคนที่เข้าถึง จึงรายงานเป็นต้นทุนต่อการเข้าถึง 1,000 คน */
+export const isReachType = (t: string) => t === "reach";
+
 export function buildBrief(snap: AccountSnapshot, targets: { cpa?: number | null; roas?: number | null; minSpend?: number } = {}): Brief {
   const m = snap.account.metrics;
+  const reachMode = isReachType(m.resultType);
   const p = snap.account.prevMetrics;
   const active = (e: { effectiveStatus?: string; status?: string }) => (e.effectiveStatus || e.status || "").toUpperCase() === "ACTIVE";
   const activeCampaigns = snap.campaigns.filter(active);
@@ -51,15 +55,24 @@ export function buildBrief(snap: AccountSnapshot, targets: { cpa?: number | null
   const resultChange = p ? pctChange(m.results, p.results) : 0;
   const cpaChange = p && p.cpa ? pctChange(m.cpa, p.cpa) : 0;
 
-  // CPA เทียบเป้า
-  if (targets.cpa && m.cpa) {
+  // CPA เทียบเป้า (แคมเปญการรับรู้ใช้ต้นทุนต่อการเข้าถึง 1,000 คนแทน และไม่เทียบกับเป้า CPA)
+  if (reachMode && m.reach > 0) {
+    const per1k = (m.spend / m.reach) * 1000;
+    bullets.push({ tone: "info", text: `เข้าถึง ${m.reach.toLocaleString("th-TH")} คน ต้นทุน ${per1k.toFixed(2)} บาทต่อการเข้าถึง 1,000 คน (แคมเปญการรับรู้ วัดผลที่จำนวนคนเห็น ไม่ใช่ยอดขาย)` });
+    if (p && p.reach > 0 && p.spend > 0) {
+      const prev1k = (p.spend / p.reach) * 1000;
+      const ch = pctChange(per1k, prev1k);
+      if (ch <= -10) { score += 10; bullets.push({ tone: "good", text: `ต้นทุนต่อการเข้าถึงถูกลง ${Math.abs(Math.round(ch))}% เทียบช่วงก่อนหน้า` }); }
+      else if (ch >= 20) { score -= 10; bullets.push({ tone: "warn", text: `ต้นทุนต่อการเข้าถึงแพงขึ้น ${Math.round(ch)}% เทียบช่วงก่อนหน้า` }); }
+    }
+  } else if (targets.cpa && m.cpa) {
     const r = m.cpa / targets.cpa;
     if (r <= 0.8) { score += 20; bullets.push({ tone: "good", text: `ต้นทุนต่อ${resultLabel(m.resultType)} ${money(m.cpa)} บาท ต่ำกว่าเป้า ${money(targets.cpa)} บาท ถึง ${Math.round((1 - r) * 100)}% – คุ้มมาก` }); }
     else if (r <= 1) { score += 10; bullets.push({ tone: "good", text: `ต้นทุนต่อ${resultLabel(m.resultType)} ${money(m.cpa)} บาท อยู่ในเป้า (${money(targets.cpa)} บาท)` }); }
     else if (r <= 1.3) { score -= 10; bullets.push({ tone: "warn", text: `ต้นทุนต่อ${resultLabel(m.resultType)} ${money(m.cpa)} บาท แพงกว่าเป้า ${Math.round((r - 1) * 100)}%` }); }
     else { score -= 25; bullets.push({ tone: "bad", text: `ต้นทุนต่อ${resultLabel(m.resultType)} ${money(m.cpa)} บาท แพงกว่าเป้า ${money(targets.cpa)} บาท มาก (${Math.round(r * 100)}%)` }); }
   } else if (m.results > 0) {
-    bullets.push({ tone: "info", text: `ได้ ${m.results.toLocaleString("th-TH")} ${resultLabel(m.resultType)} ต้นทุนเฉลี่ย ${money(m.cpa)} บาทต่อครั้ง (ยังไม่ได้ตั้งเป้า CPA – ตั้งได้ที่หน้าออโต้ปรับงบ)` });
+    bullets.push({ tone: "info", text: `ได้ ${m.results.toLocaleString("th-TH")} ${resultLabel(m.resultType)} ต้นทุนเฉลี่ย ${m.cpa < 10 ? m.cpa.toFixed(2) : money(m.cpa)} บาทต่อครั้ง (ยังไม่ได้ตั้งเป้า CPA – ตั้งได้ที่หน้าออโต้ปรับงบ)` });
   } else {
     score -= 25;
     bullets.push({ tone: "bad", text: `ใช้เงินไป ${money(m.spend)} บาท แต่ยังไม่มี${resultLabel(m.resultType)}เลย – ตรวจ pixel/เป้าหมายการวัดผล หรือครีเอทีฟ` });
@@ -79,13 +92,15 @@ export function buildBrief(snap: AccountSnapshot, targets: { cpa?: number | null
       if (cpaChange < -15) { score += 8; bullets.push({ tone: "good", text: `ต้นทุนดีขึ้น ${Math.abs(Math.round(cpaChange))}% เทียบช่วงก่อนหน้า` }); }
       else if (cpaChange > 20) { score -= 8; bullets.push({ tone: "warn", text: `ต้นทุนแย่ลง ${Math.round(cpaChange)}% เทียบช่วงก่อนหน้า` }); }
     }
-    bullets.push({ tone: "info", text: `ใช้จ่าย ${money(m.spend)} บาท (${spendChange >= 0 ? "+" : ""}${Math.round(spendChange)}%) ได้ ${m.results.toLocaleString("th-TH")} ${resultLabel(m.resultType)} (${resultChange >= 0 ? "+" : ""}${Math.round(resultChange)}%)` });
+    bullets.push({ tone: "info", text: reachMode
+      ? `ใช้จ่าย ${money(m.spend)} บาท (${spendChange >= 0 ? "+" : ""}${Math.round(spendChange)}%) เทียบช่วงก่อนหน้า`
+      : `ใช้จ่าย ${money(m.spend)} บาท (${spendChange >= 0 ? "+" : ""}${Math.round(spendChange)}%) ได้ ${m.results.toLocaleString("th-TH")} ${resultLabel(m.resultType)} (${resultChange >= 0 ? "+" : ""}${Math.round(resultChange)}%)` });
   } else {
     bullets.push({ tone: "info", text: `ใช้จ่าย ${money(m.spend)} บาท แสดงผล ${m.impressions.toLocaleString("th-TH")} ครั้ง เข้าถึง ${m.reach.toLocaleString("th-TH")} คน` });
   }
 
   // CTR / frequency
-  if (m.ctr > 0 && m.ctr < 0.7) { score -= 8; bullets.push({ tone: "warn", text: `CTR ${m.ctr.toFixed(2)}% ต่ำ คนเห็นแล้วไม่ค่อยกด – ครีเอทีฟ/ข้อความอาจไม่ดึงดูด` }); actions.push({ text: "ให้ AI เขียนข้อความโฆษณาชุดใหม่", kind: "creative" }); }
+  if (!reachMode && m.ctr > 0 && m.ctr < 0.7) { score -= 8; bullets.push({ tone: "warn", text: `CTR ${m.ctr.toFixed(2)}% ต่ำ คนเห็นแล้วไม่ค่อยกด – ครีเอทีฟ/ข้อความอาจไม่ดึงดูด` }); actions.push({ text: "ให้ AI เขียนข้อความโฆษณาชุดใหม่", kind: "creative" }); }
   else if (m.ctr >= 2) { score += 5; bullets.push({ tone: "good", text: `CTR ${m.ctr.toFixed(2)}% สูง ครีเอทีฟดึงดูดดี` }); }
   if (m.frequency >= 3.5) { score -= 8; bullets.push({ tone: "warn", text: `คนเดิมเห็นโฆษณาซ้ำเฉลี่ย ${m.frequency.toFixed(1)} ครั้ง เริ่มเบื่อ – ควรขยายกลุ่มเป้าหมายหรือเปลี่ยนครีเอทีฟ` }); }
 
@@ -107,11 +122,13 @@ export function buildBrief(snap: AccountSnapshot, targets: { cpa?: number | null
 
   score = Math.max(0, Math.min(100, score));
   const grade: Brief["grade"] = score >= 80 ? "ดีมาก" : score >= 65 ? "ดี" : score >= 45 ? "พอใช้" : "ต้องแก้";
-  const headline =
-    grade === "ดีมาก" ? `โฆษณาทำผลงานดีมาก ได้ ${m.results.toLocaleString("th-TH")} ${resultLabel(m.resultType)} จากงบ ${money(m.spend)} บาท`
+  const headline = reachMode
+    ? `แคมเปญการรับรู้เข้าถึง ${m.reach.toLocaleString("th-TH")} คน ด้วยงบ ${money(m.spend)} บาท`
+    : grade === "ดีมาก" ? `โฆษณาทำผลงานดีมาก ได้ ${m.results.toLocaleString("th-TH")} ${resultLabel(m.resultType)} จากงบ ${money(m.spend)} บาท`
     : grade === "ดี" ? `ภาพรวมดี ใช้ ${money(m.spend)} บาท ได้ ${m.results.toLocaleString("th-TH")} ${resultLabel(m.resultType)} ยังมีจุดให้สเกลได้`
     : grade === "พอใช้" ? `ผลงานกลาง ๆ ใช้ ${money(m.spend)} บาท ได้ ${m.results.toLocaleString("th-TH")} ${resultLabel(m.resultType)} ควรปรับบางจุด`
     : `ต้องรีบแก้ ใช้ ${money(m.spend)} บาท แต่ผลลัพธ์ไม่คุ้ม`;
+  if (reachMode) bullets.push({ tone: "info", text: "ตอนนี้ยิงเฉพาะการรับรู้ ถ้าต้องการยอดขายหรือคนทักแชท ควรเพิ่มแคมเปญที่ตั้งเป้าหมายเป็นยอดขายหรือข้อความ" });
 
   return { score, grade, headline, bullets: bullets.slice(0, 6), actions: actions.slice(0, 4), stats };
 }

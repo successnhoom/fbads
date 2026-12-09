@@ -112,11 +112,27 @@ export async function loadAccountSnapshot(
   const accResults = campaignEntities.reduce((s, c) => s + c.metrics.results, 0);
   const accPrevResults = campaignEntities.reduce((s, c) => s + (c.prevMetrics?.results ?? 0), 0);
   accountEntity.metrics.results = accResults;
-  accountEntity.metrics.resultType = "mixed";
-  accountEntity.metrics.cpa = accResults ? accountEntity.metrics.spend / accResults : 0;
+  // ถ้าทุกแคมเปญที่ใช้งบวัดผลแบบเดียวกัน ใช้ชนิดนั้นเลย (เช่น บัญชีที่ยิงแต่การรับรู้) ไม่งั้นเป็น "mixed"
+  const typesInUse = [...new Set(campaignEntities.filter((c) => c.metrics.spend > 0).map((c) => c.metrics.resultType))];
+  accountEntity.metrics.resultType = typesInUse.length === 1 ? typesInUse[0] : "mixed";
+  // เมื่อทั้งบัญชีวัดผลแบบเดียว ให้ตัวเลขรวมและรายวันของบัญชีใช้ผลลัพธ์ชนิดนั้นด้วย (เดิมรายวันนับเป็นคลิกลิงก์เสมอ)
+  const single = typesInUse.length === 1 ? typesInUse[0] : null;
+  const resultsOf = (x: Metrics): number | null =>
+    single === "reach" ? x.reach : single === "purchase" ? x.purchases : single === "lead" ? x.leads : single === "messaging" ? x.messages : single === "link_click" ? x.linkClicks : null;
+  if (single) {
+    for (const d of accountEntity.daily ?? []) {
+      const r = resultsOf(d);
+      if (r === null) continue;
+      d.results = r;
+      d.resultType = single;
+      d.cpa = r ? d.spend / r : 0;
+    }
+  }
+  if (single === "reach" && accountEntity.metrics.reach > 0) accountEntity.metrics.results = accountEntity.metrics.reach;
+  accountEntity.metrics.cpa = accountEntity.metrics.results ? accountEntity.metrics.spend / accountEntity.metrics.results : 0;
   if (accountEntity.prevMetrics) {
-    accountEntity.prevMetrics.results = accPrevResults;
-    accountEntity.prevMetrics.cpa = accPrevResults ? accountEntity.prevMetrics.spend / accPrevResults : 0;
+    accountEntity.prevMetrics.results = single === "reach" && accountEntity.prevMetrics.reach > 0 ? accountEntity.prevMetrics.reach : accPrevResults;
+    accountEntity.prevMetrics.cpa = accountEntity.prevMetrics.results ? accountEntity.prevMetrics.spend / accountEntity.prevMetrics.results : 0;
   }
 
   // ---- adsets ----
