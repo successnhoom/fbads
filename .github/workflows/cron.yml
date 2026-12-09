@@ -1,0 +1,29 @@
+# ทางเลือกสำหรับคนที่ไม่ได้ใช้ Vercel Cron: ให้ GitHub Actions เรียก cron endpoint ของแอปแทน
+# ตั้งใน repo → Settings → Secrets and variables → Actions:
+#   Variables: APP_URL (เช่น https://fbads.vercel.app)   Secrets: CRON_SECRET (ค่าเดียวกับในแอป)
+name: AI Ads cron
+on:
+  schedule:
+    - cron: "0 2 * * *" # 02:00 UTC = 09:00 ไทย – รันปรับงบ + รายงานรายวัน
+    - cron: "0 3 * * 1" # วันจันทร์ – รายงานรายสัปดาห์
+  workflow_dispatch:
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    if: ${{ vars.APP_URL != '' }}
+    env:
+      APP_URL: ${{ vars.APP_URL }}
+      CRON_SECRET: ${{ secrets.CRON_SECRET }}
+    steps:
+      - name: optimize
+        if: github.event.schedule != '0 3 * * 1'
+        run: |
+          curl -fsS -H "Authorization: Bearer $CRON_SECRET" "$APP_URL/api/cron/optimize"
+      - name: daily report
+        if: github.event.schedule != '0 3 * * 1'
+        run: |
+          curl -fsS -H "Authorization: Bearer $CRON_SECRET" "$APP_URL/api/cron/report?type=daily"
+      - name: weekly report
+        if: github.event.schedule == '0 3 * * 1'
+        run: |
+          curl -fsS -H "Authorization: Bearer $CRON_SECRET" "$APP_URL/api/cron/report?type=weekly"
