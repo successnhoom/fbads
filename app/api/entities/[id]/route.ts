@@ -7,10 +7,11 @@ export const POST = handler<{ params: Promise<{ id: string }> }>(async (req, ctx
   const { id } = await ctx.params;
   const body = (await req.json()) as { accountId?: string; status?: "ACTIVE" | "PAUSED"; dailyBudget?: number; name?: string; newName?: string; entityType?: string };
   const { account, client } = await requireAccount(body.accountId);
+  const type = (["campaign", "adset", "ad"] as const).find((t) => t === body.entityType);
   const results: Record<string, unknown> = {};
-  if (body.status) results.status = await client.updateStatus(id, body.status);
-  if (body.dailyBudget) results.budget = await client.updateDailyBudget(id, body.dailyBudget, account.currency);
-  if (body.newName) results.name = await client.updateName(id, body.newName);
+  if (body.status) results.status = await client.updateStatus(id, body.status, type);
+  if (body.dailyBudget) results.budget = await client.updateDailyBudget(id, body.dailyBudget, account.currency, type);
+  if (body.newName) results.name = await client.updateName(id, body.newName, type);
   await prisma.actionLog.create({
     data: {
       accountId: account.id,
@@ -32,7 +33,7 @@ export const DELETE = handler<{ params: Promise<{ id: string }> }>(async (req, c
   const { id } = await ctx.params;
   const sp = new URL(req.url).searchParams;
   const { account, client } = await requireAccount(sp.get("accountId"));
-  const r = await client.deleteEntity(id);
+  const r = await client.deleteEntity(id, (["campaign", "adset", "ad"] as const).find((t) => t === sp.get("entityType")));
   await prisma.actionLog.create({
     data: {
       accountId: account.id,

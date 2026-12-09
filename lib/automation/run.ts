@@ -90,16 +90,17 @@ export async function runOptimization(account: AdAccount, opts: { force?: boolea
   return summary;
 }
 
-export async function applyAction(client: MetaClient, currency: string, a: { entityId: string; actionType: string; newBudget?: number | null }) {
+export async function applyAction(client: MetaClient, currency: string, a: { entityId: string; actionType: string; newBudget?: number | null; entityType?: string }) {
+  const type = (["campaign", "adset", "ad"] as const).find((t) => t === a.entityType);
   switch (a.actionType) {
     case "pause":
-      return client.updateStatus(a.entityId, "PAUSED");
+      return client.updateStatus(a.entityId, "PAUSED", type);
     case "resume":
-      return client.updateStatus(a.entityId, "ACTIVE");
+      return client.updateStatus(a.entityId, "ACTIVE", type);
     case "scale_up":
     case "scale_down":
       if (!a.newBudget) throw new Error("ไม่มีงบใหม่");
-      return client.updateDailyBudget(a.entityId, a.newBudget, currency);
+      return client.updateDailyBudget(a.entityId, a.newBudget, currency, type);
     default:
       return { success: true };
   }
@@ -112,7 +113,7 @@ export async function approveAction(id: string) {
   if (log.status !== "pending") throw new Error("action นี้ไม่ได้อยู่ในสถานะรออนุมัติ");
   const after = log.afterJson ? (JSON.parse(log.afterJson) as { dailyBudget?: number }) : {};
   try {
-    await applyAction(clientFor(log.account), log.account.currency, { entityId: log.entityId, actionType: log.actionType, newBudget: after.dailyBudget });
+    await applyAction(clientFor(log.account), log.account.currency, { entityId: log.entityId, actionType: log.actionType, newBudget: after.dailyBudget, entityType: log.entityType });
     return prisma.actionLog.update({ where: { id }, data: { status: "applied", appliedAt: new Date() } });
   } catch (e) {
     return prisma.actionLog.update({ where: { id }, data: { status: "failed", error: (e as Error).message } });

@@ -16,7 +16,7 @@ export const GET = handler(async () => {
     secretKey: !!process.env.APP_SECRET_KEY,
     cron: !!process.env.CRON_SECRET,
     metaApp: !!(process.env.META_APP_ID && process.env.META_APP_SECRET),
-    metaToken: !!process.env.META_ACCESS_TOKEN,
+    metaToken: !!(process.env.META_ACCESS_TOKEN || process.env.PIPEBOARD_API_TOKEN),
     realAccounts,
     blocker: realAccountBlocker(),
     hosted: process.env.VERCEL === "1",

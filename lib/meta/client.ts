@@ -249,20 +249,21 @@ export class MetaClient {
   }
 
   // ---------- เขียน / แก้ไข ----------
-  updateStatus(entityId: string, status: "ACTIVE" | "PAUSED") {
+  // entityType ไม่จำเป็นสำหรับ Graph API (ใช้ id อย่างเดียว) แต่ตัวเชื่อมอื่น เช่น Pipeboard ต้องใช้
+  updateStatus(entityId: string, status: "ACTIVE" | "PAUSED", _entityType?: "campaign" | "adset" | "ad"): Promise<{ success: boolean }> {
     return this.post<{ success: boolean }>(entityId, { status });
   }
 
-  updateDailyBudget(entityId: string, amount: number, currency: string) {
+  updateDailyBudget(entityId: string, amount: number, currency: string, _entityType?: "campaign" | "adset" | "ad"): Promise<{ success: boolean }> {
     return this.post<{ success: boolean }>(entityId, { daily_budget: toMinor(amount, currency) });
   }
 
-  updateName(entityId: string, name: string) {
+  updateName(entityId: string, name: string, _entityType?: "campaign" | "adset" | "ad"): Promise<{ success: boolean }> {
     return this.post<{ success: boolean }>(entityId, { name });
   }
 
   /** ลบ campaign / ad set / ad (Meta จะตั้งสถานะเป็น DELETED) */
-  deleteEntity(entityId: string) {
+  deleteEntity(entityId: string, _entityType?: "campaign" | "adset" | "ad"): Promise<{ success: boolean }> {
     return this.delete<{ success: boolean }>(entityId);
   }
 

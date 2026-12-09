@@ -15,6 +15,7 @@ function SettingsInner() {
   const sp = useSearchParams();
   const { data: accounts, reload } = useFetch<AccountInfo[]>("/api/accounts");
   const [token, setToken] = useState("");
+  const [pbToken, setPbToken] = useState("");
   const [busy, setBusy] = useState(false);
   const active = accounts?.find((a) => a.isActive) || accounts?.[0];
   const { data: meta } = useFetch<{ pages: Array<{ id: string; name: string }>; pixels: Array<{ id: string; name: string }>; audiences: Array<{ id: string; name: string; subtype: string; approximate_count_lower_bound?: number }> }>(active ? `/api/accounts/meta?accountId=${active.id}` : null, [active?.id]);
@@ -36,6 +37,21 @@ function SettingsInner() {
       const r = await api<{ count: number }>("/api/accounts/connect", { method: "POST", json: { token } });
       toast.success(`เชื่อมต่อสำเร็จ ${r.count} บัญชี`);
       setToken("");
+      reload();
+      setTimeout(() => window.location.reload(), 800);
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const connectPipeboard = async () => {
+    setBusy(true);
+    try {
+      const r = await api<{ count: number }>("/api/accounts/connect", { method: "POST", json: { token: pbToken, provider: "pipeboard" } });
+      toast.success(`เชื่อมต่อผ่าน Pipeboard สำเร็จ ${r.count} บัญชี`);
+      setPbToken("");
       reload();
       setTimeout(() => window.location.reload(), 800);
     } catch (e) {
@@ -92,6 +108,20 @@ function SettingsInner() {
           </CardContent>
         </Card>
       </div>
+
+      <Card className="mt-4">
+        <CardHeader>
+          <CardTitle>วิธีที่ 3: ผ่าน Pipeboard (ไม่ต้องสร้างแอป Facebook)</CardTitle>
+          <CardDescription>
+            Pipeboard เป็นบริการคนกลางที่ Meta อนุมัติแอปไว้แล้ว ขั้นตอน: 1) สมัครที่ <a className="underline" href="https://pipeboard.co" target="_blank" rel="noreferrer">pipeboard.co</a> แล้วกดเชื่อม Facebook Ads 2) สร้าง token ที่ <a className="underline" href="https://pipeboard.co/api-tokens" target="_blank" rel="noreferrer">pipeboard.co/api-tokens</a> 3) วาง token ด้านล่าง
+            ข้อควรรู้: Pipeboard จะเข้าถึงบัญชีโฆษณาของคุณ แผนฟรีมีโควตาจำกัด และกราฟรายวันของแต่ละ ad set จะไม่ละเอียดเท่าการต่อตรง
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-2">
+          <Input placeholder="Pipeboard API token" value={pbToken} onChange={(e) => setPbToken(e.target.value)} />
+          <Button onClick={connectPipeboard} disabled={busy || !pbToken}>{busy ? "กำลังตรวจสอบ..." : "เชื่อมต่อผ่าน Pipeboard"}</Button>
+        </CardContent>
+      </Card>
 
       <Card className="mt-4">
         <CardHeader><CardTitle>บัญชีที่เชื่อมต่อแล้ว</CardTitle></CardHeader>

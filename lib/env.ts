@@ -2,11 +2,11 @@
 
 export const isHosted = () => process.env.VERCEL === "1" || process.env.NODE_ENV === "production";
 
-/** โหมดสาธิต: DEMO_MODE=1 หรือรันบน Vercel โดยยังไม่ได้ตั้ง DEMO_MODE และยังไม่มี META_ACCESS_TOKEN */
+/** โหมดสาธิต: DEMO_MODE=1 หรือรันบน Vercel โดยยังไม่ได้ตั้ง DEMO_MODE และยังไม่มี token (Meta หรือ Pipeboard) */
 export const isDemoMode = () =>
   process.env.DEMO_MODE === "1" ||
   process.env.DEMO_MODE === "true" ||
-  (process.env.DEMO_MODE === undefined && process.env.VERCEL === "1" && !process.env.META_ACCESS_TOKEN);
+  (process.env.DEMO_MODE === undefined && process.env.VERCEL === "1" && !process.env.META_ACCESS_TOKEN && !process.env.PIPEBOARD_API_TOKEN);
 
 /**
  * เว็บที่ออนไลน์และต่อบัญชีจริง ต้องมีรหัสผ่านเสมอ

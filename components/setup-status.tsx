@@ -38,8 +38,8 @@ export function SetupChecklist() {
     { done: data.secretKey, title: "ตั้งคีย์เข้ารหัส token", how: "เพิ่ม APP_SECRET_KEY = ตัวอักษรสุ่มยาว 32 ตัวขึ้นไป" },
     { done: data.db.persistent, title: "ฐานข้อมูลถาวร", how: data.hosted ? "ใน Vercel เปิดแท็บ Storage → Create Database → Neon (Postgres ฟรี) → Connect กับโปรเจกต์นี้" : "ใช้ไฟล์ SQLite ในเครื่องได้เลย หรือตั้ง DATABASE_URL เป็น postgres://" },
     { done: data.ai, title: "เปิดสมอง AI (Claude)", how: "เพิ่ม ANTHROPIC_API_KEY จาก platform.claude.com (ใช้กับวิเคราะห์เชิงลึก วางแผน หากลุ่มเป้าหมาย รายงาน)" },
-    { done: data.realAccounts > 0, title: "เชื่อมบัญชีโฆษณาจริง", how: "เพิ่ม META_ACCESS_TOKEN (แอปจะเชื่อมให้อัตโนมัติ) หรือวาง token ในช่อง วิธีที่ 2 ด้านล่าง" },
-    { done: !data.demo, title: "ปิดโหมดสาธิต", how: "ปิดเองอัตโนมัติเมื่อตั้ง META_ACCESS_TOKEN หรือเพิ่ม DEMO_MODE = 0" },
+    { done: data.realAccounts > 0, title: "เชื่อมบัญชีโฆษณาจริง", how: "ไม่อยากสร้างแอป Facebook: เพิ่ม PIPEBOARD_API_TOKEN (วิธีที่ 3 ด้านล่าง) · มีแอปแล้ว: เพิ่ม META_ACCESS_TOKEN หรือวาง token ในวิธีที่ 2" },
+    { done: !data.demo, title: "ปิดโหมดสาธิต", how: "ปิดเองอัตโนมัติเมื่อตั้ง PIPEBOARD_API_TOKEN หรือ META_ACCESS_TOKEN หรือเพิ่ม DEMO_MODE = 0" },
     { done: data.cron, title: "ให้ AI ทำงานเองทุกวัน (ไม่บังคับ)", how: "เพิ่ม CRON_SECRET = ตัวอักษรสุ่ม แล้วเปิดออโต้ในหน้า ออโต้ปรับงบ" },
   ];
   const doneCount = items.filter((i) => i.done).length;

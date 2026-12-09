@@ -2,6 +2,7 @@ import { ensureSchema, prisma } from "@/lib/db";
 import { decrypt, encrypt } from "@/lib/crypto";
 import { MetaClient } from "@/lib/meta/client";
 import { DEMO_ACCOUNT_ID, DemoMetaClient, isDemoMode } from "@/lib/meta/demo";
+import { PIPEBOARD_PREFIX, PipeboardMetaClient } from "@/lib/meta/pipeboard";
 import { realAccountBlocker } from "@/lib/env";
 import type { AdAccount, AutomationSettings } from "@prisma/client";
 
@@ -20,15 +21,16 @@ async function ensureDemoAccount() {
 /** ถ้าตั้ง META_ACCESS_TOKEN ไว้แต่ยังไม่มีบัญชีจริง → เชื่อมต่อให้อัตโนมัติ (ครั้งเดียวต่อ process) */
 const g = globalThis as unknown as { envTokenTried?: boolean };
 async function ensureEnvTokenAccounts() {
-  const token = process.env.META_ACCESS_TOKEN;
+  const pb = process.env.PIPEBOARD_API_TOKEN;
+  const token = process.env.META_ACCESS_TOKEN || pb;
   if (!token || g.envTokenTried) return;
   g.envTokenTried = true;
   const real = await prisma.adAccount.count({ where: { id: { not: DEMO_ACCOUNT_ID } } });
   if (real > 0) return;
   try {
-    await connectWithToken(token);
+    await connectWithToken(token, undefined, process.env.META_ACCESS_TOKEN ? "meta" : "pipeboard");
   } catch (e) {
-    console.error("[accounts] auto-connect with META_ACCESS_TOKEN failed:", (e as Error).message);
+    console.error("[accounts] auto-connect with env token failed:", (e as Error).message);
     g.envTokenTried = false; // ลองใหม่รอบหน้า
   }
 }
@@ -58,7 +60,9 @@ export async function getActiveAccount(accountId?: string | null) {
 
 export function clientFor(account: AdAccount) {
   if (account.id === DEMO_ACCOUNT_ID) return new DemoMetaClient();
-  return new MetaClient(decrypt(account.accessTokenEnc));
+  const token = decrypt(account.accessTokenEnc);
+  if (token.startsWith(PIPEBOARD_PREFIX)) return new PipeboardMetaClient(token.slice(PIPEBOARD_PREFIX.length), account.id);
+  return new MetaClient(token);
 }
 
 export async function requireAccount(accountId?: string | null) {
@@ -72,14 +76,14 @@ export async function ensureSettings(accountId: string): Promise<AutomationSetti
 }
 
 /** บันทึก token + ดึงบัญชีโฆษณาทั้งหมดที่ token เข้าถึงได้ */
-export async function connectWithToken(token: string, expiresInSec?: number) {
+export async function connectWithToken(token: string, expiresInSec?: number, provider: "meta" | "pipeboard" = "meta") {
   const blocker = realAccountBlocker();
   if (blocker) throw new Error(blocker);
   await ensureSchema();
-  const client = new MetaClient(token);
+  const client = provider === "pipeboard" ? new PipeboardMetaClient(token) : new MetaClient(token);
   const accounts = await client.adAccounts();
-  if (!accounts.length) throw new Error("token นี้ไม่มีสิทธิ์เข้าถึงบัญชีโฆษณาใดเลย");
-  const enc = encrypt(token);
+  if (!accounts.length) throw new Error(provider === "pipeboard" ? "Pipeboard token นี้ยังไม่เห็นบัญชีโฆษณา – เข้า pipeboard.co แล้วเชื่อม Facebook ก่อน" : "token นี้ไม่มีสิทธิ์เข้าถึงบัญชีโฆษณาใดเลย");
+  const enc = encrypt(provider === "pipeboard" ? PIPEBOARD_PREFIX + token : token);
   const expiresAt = expiresInSec ? new Date(Date.now() + expiresInSec * 1000) : null;
   const existingActive = await prisma.adAccount.findFirst({ where: { isActive: true } });
   for (const [i, a] of accounts.entries()) {
