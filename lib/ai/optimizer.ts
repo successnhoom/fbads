@@ -2,7 +2,7 @@ import { z } from "zod";
 import { askJSON } from "./claude";
 import { compactEntity } from "@/lib/meta/insights";
 import type { EntityWithMetrics } from "@/lib/meta/types";
-import { analyzeSignals, applyGuardrails, ruleBasedProposal, type ProposedAction, type RuleSettings } from "@/lib/automation/rules";
+import { analyzeSignals, applyCooldown, applyGuardrails, effectiveChangePct, ruleBasedProposal, type ProposedAction, type RuleSettings } from "@/lib/automation/rules";
 
 const DecisionSchema = z.object({
   overall_assessment: z.string().describe("ภาพรวมบัญชีวันนี้ 2-4 ประโยค"),
@@ -36,16 +36,19 @@ export interface OptimizeResult {
 export async function optimizeAdsets(
   adsets: EntityWithMetrics[],
   settings: RuleSettings,
-  ctx: { currency: string; lookbackDays: number; useAI?: boolean },
+  ctx: { currency: string; lookbackDays: number; useAI?: boolean; recentlyChanged?: Map<string, Date> },
 ): Promise<OptimizeResult> {
   const candidates = adsets.filter((a) => (a.effectiveStatus || a.status || "").toUpperCase() !== "DELETED");
-  const signals = candidates.map((a) => analyzeSignals(a, settings));
+  const signals = candidates.map((a) => analyzeSignals(a, settings, ctx.lookbackDays));
+  const finalize = (actions: ProposedAction[]) => applyCooldown(applyGuardrails(actions, candidates, settings), ctx.recentlyChanged ?? new Map());
+  const pct = effectiveChangePct(settings);
+  const cooling = [...(ctx.recentlyChanged?.keys() ?? [])];
   const ruleProposals = candidates.map((a, i) => ruleBasedProposal(a, settings, signals[i]));
 
   if (ctx.useAI === false || !process.env.ANTHROPIC_API_KEY) {
     return {
       assessment: "ตัดสินด้วยกฎเชิงตัวเลขเท่านั้น (ไม่ได้ใช้ AI)",
-      actions: applyGuardrails(ruleProposals, candidates, settings),
+      actions: finalize(ruleProposals),
       watchlist: [],
       creativeNotes: [],
       ruleOnly: true,
@@ -67,7 +70,8 @@ export async function optimizeAdsets(
 เป้าหมายและข้อจำกัดของบัญชี:
 - เพดานงบรวมต่อวัน: ${settings.dailyBudgetCap}
 - Target CPA: ${settings.targetCpa ?? "ไม่กำหนด"} | Target ROAS: ${settings.targetRoas ?? "ไม่กำหนด"}
-- ปรับงบได้ไม่เกิน ${settings.maxChangePct}% ต่อรอบ, งบ ad set อยู่ระหว่าง ${settings.minAdsetBudget}-${settings.maxAdsetBudget}
+- ปรับงบได้ไม่เกิน ${pct}% ต่อรอบ, งบ ad set อยู่ระหว่าง ${settings.minAdsetBudget}-${settings.maxAdsetBudget}
+- ad set ที่เพิ่งปรับงบไปไม่เกิน 3 วัน (ห้ามปรับงบซ้ำ ให้ keep หรือ pause เท่านั้น): ${cooling.length ? cooling.join(", ") : "ไม่มี"}
 - ใช้จ่ายขั้นต่ำก่อนตัดสิน: ${settings.minSpendToJudge}
 
 ad sets (พร้อมสัญญาณจากกฎตัวเลข และข้อเสนอเบื้องต้น):
@@ -77,7 +81,9 @@ ${JSON.stringify(payload, null, 1)}
 - เคารพ learning phase (signals มี "learning" → keep)
 - ถ้าเห็นด้วยกับ rule_proposal ให้ใช้ และเพิ่มเหตุผลเชิงลึก ถ้าไม่เห็นด้วยให้อธิบาย
 - มองภาพรวม: ย้ายงบจากตัวแย่ไปตัวดี, ไม่ปล่อยให้ตัวดีชนเพดานงบรวม
-- new_daily_budget ต้องอยู่ในกรอบ ±${settings.maxChangePct}% ของงบปัจจุบัน`,
+- new_daily_budget ต้องอยู่ในกรอบ ±${pct}% ของงบปัจจุบัน
+- ad set ที่อยู่ใต้แคมเปญแบบ CBO (daily_budget ว่าง) ให้ประเมินที่ระดับแคมเปญ อย่าเสนอหยุดเพียงเพราะ CPA เฉลี่ยสูงกว่าตัวอื่น (Breakdown Effect)
+- signals "low_volume" = ผลลัพธ์ยังน้อย ให้ลด confidence และหลีกเลี่ยงการตัดสินเด็ดขาด`,
   });
 
   const byId = new Map(candidates.map((c) => [c.id, c]));
@@ -102,7 +108,7 @@ ${JSON.stringify(payload, null, 1)}
 
   return {
     assessment: decision.overall_assessment,
-    actions: applyGuardrails(aiActions, candidates, settings),
+    actions: finalize(aiActions),
     watchlist: decision.watchlist,
     creativeNotes: decision.creative_notes,
     ruleOnly: false,

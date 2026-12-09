@@ -1,0 +1,20 @@
+# ตรวจโค้ดอัตโนมัติทุกครั้งที่ push หรือเปิด pull request: type-check, unit test, build
+name: CI
+on:
+  push:
+  pull_request:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npx tsc --noEmit -p tsconfig.json
+      - run: npm test
+      - run: npm run build
+        env:
+          DATABASE_URL: "file:./ci.db"

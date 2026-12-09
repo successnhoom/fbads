@@ -9,7 +9,7 @@ const Schema = z.object({
   dailyBudgetCap: z.number().positive().optional(),
   targetCpa: z.number().positive().nullable().optional(),
   targetRoas: z.number().positive().nullable().optional(),
-  maxChangePct: z.number().int().min(5).max(50).optional(),
+  maxChangePct: z.number().int().min(5).max(20).optional(), // เกิน 20% = learning phase รีเซ็ต
   minSpendToJudge: z.number().min(0).optional(),
   minAdsetBudget: z.number().min(1).optional(),
   maxAdsetBudget: z.number().min(1).optional(),

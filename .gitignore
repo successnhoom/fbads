@@ -28,3 +28,6 @@ next-env.d.ts
 # database
 prisma/*.db
 prisma/*.db-journal
+
+# ตัวอย่างไฟล์ตั้งค่า (ไม่มีค่าจริง) ต้อง commit ได้
+!.env.example

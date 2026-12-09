@@ -92,7 +92,7 @@ export default function AutomationPage() {
               </Field>
             </div>
             <Field label="เพดานงบรวมต่อวัน" hint="ผลรวมงบ ad set ที่เปิดอยู่ต้องไม่เกิน"><Input {...num("dailyBudgetCap")} /></Field>
-            <Field label="ปรับงบได้สูงสุดต่อรอบ (%)" hint="แนะนำ 15-25% เพื่อไม่ให้ learning รีเซ็ต"><Input {...num("maxChangePct")} /></Field>
+            <Field label="ปรับงบได้สูงสุดต่อรอบ (%)" hint="5-20% (เกิน 20% Meta จะรีเซ็ต learning) และเว้น 3 วันระหว่างการปรับงบ ad set เดียวกัน"><Input {...num("maxChangePct")} min={5} max={20} /></Field>
             <Field label="Target CPA (ต้นทุนต่อผลลัพธ์)" hint="เว้นว่างถ้าไม่ใช้"><Input {...num("targetCpa", true)} /></Field>
             <Field label="Target ROAS" hint="เช่น 3 = ขายได้ 3 เท่าของค่าแอด"><Input {...num("targetRoas", true)} step="0.1" /></Field>
             <Field label="ใช้จ่ายขั้นต่ำก่อนตัดสิน" hint="ad set ที่ใช้น้อยกว่านี้ = ยังเรียนรู้ ไม่แตะ"><Input {...num("minSpendToJudge")} /></Field>

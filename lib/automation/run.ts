@@ -2,7 +2,7 @@ import { prisma } from "@/lib/db";
 import { clientFor, ensureSettings } from "@/lib/accounts";
 import { loadAccountSnapshot } from "@/lib/meta/data";
 import { optimizeAdsets } from "@/lib/ai/optimizer";
-import { settingsFromDb, type ProposedAction } from "./rules";
+import { BUDGET_COOLDOWN_DAYS, settingsFromDb, type ProposedAction } from "./rules";
 import type { AdAccount } from "@prisma/client";
 import type { MetaClient } from "@/lib/meta/client";
 
@@ -28,7 +28,16 @@ export async function runOptimization(account: AdAccount, opts: { force?: boolea
   }
   const client = clientFor(account);
   const snap = await loadAccountSnapshot(client, account.id, account.currency, settings.lookbackDays);
-  const result = await optimizeAdsets(snap.adsets, settingsFromDb(settings), { currency: account.currency, lookbackDays: settings.lookbackDays, useAI: opts.useAI });
+  // ad set ที่ถูกปรับงบจริงในช่วง cooldown (ทั้งจาก AI และปรับด้วยมือ)
+  const recent = await prisma.actionLog.findMany({
+    where: { accountId: account.id, status: "applied", actionType: { in: ["scale_up", "scale_down", "update_budget"] }, appliedAt: { gte: new Date(Date.now() - BUDGET_COOLDOWN_DAYS * 86400000) } },
+    orderBy: { appliedAt: "desc" },
+    select: { entityId: true, appliedAt: true },
+  });
+  const recentlyChanged = new Map<string, Date>();
+  for (const r of recent) if (r.appliedAt && !recentlyChanged.has(r.entityId)) recentlyChanged.set(r.entityId, r.appliedAt);
+
+  const result = await optimizeAdsets(snap.adsets, settingsFromDb(settings), { currency: account.currency, lookbackDays: settings.lookbackDays, useAI: opts.useAI, recentlyChanged });
   const runId = `run_${Date.now()}`;
 
   // เก็บ snapshot รายวันไว้ดูเทรนด์

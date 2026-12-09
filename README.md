@@ -134,6 +134,29 @@ tests/                  unit tests: npm test
 - เชื่อมบัญชีจริงบน Vercel ไม่ได้จนกว่าจะตั้ง `APP_PASSWORD` และ `APP_SECRET_KEY`
 - ใส่รหัสผิดเกิน 5 ครั้งจะถูกหน่วงเวลา
 
+## Skill ผู้เชี่ยวชาญ Meta Ads ที่ติดตั้งไว้ (`.claude/skills/`)
+
+เมื่อเปิดโปรเจกต์นี้ใน Claude Code skill เหล่านี้จะถูกโหลดให้เองตามงานที่สั่ง ทั้งหมดมาจาก repo สาธารณะบน GitHub (สัญญาอนุญาต MIT) รายละเอียดแหล่งที่มาและ commit อยู่ใน `.claude/skills/THIRD_PARTY.md`
+
+| Skill | ใช้ตอนไหน | ที่มา |
+|---|---|---|
+| `meta-ads-analyzer` | วิเคราะห์/วินิจฉัยผลโฆษณา เข้าใจ Breakdown Effect, learning phase, pacing, การประมูล | mathiaschu/meta-ads-analyzer |
+| `meta-ads-mcp-launch` | สร้างและเปิดแคมเปญผ่าน Meta Ads MCP (ตัวเชื่อมต่อ Facebook Ads) ทีละขั้น พร้อมจุดที่มักพลาด | sepivip/meta-ads-skill |
+| `meta-ads-api-guide` | เขียน/แก้โค้ดที่เรียก Marketing API: rate limit, error code, ฟิลด์ที่ถูกยกเลิก, กับดักที่พบบ่อย | YSY-99/meta-ads-api-field-guide |
+| `meta-ads-decision-system` | ตัดสินใจ หยุด/คงไว้/สเกล ด้วยเกณฑ์ตัวเลข และแนวทางครีเอทีฟยุค Andromeda | coreyhaines31/marketingskills |
+
+ความรู้จาก skill เหล่านี้ถูกนำมาใส่ในระบบออโต้ของแอปด้วย:
+
+- ปรับงบได้ไม่เกิน 20% ต่อครั้ง (ตั้งเกินไม่ได้) เพราะเกินกว่านั้น Meta รีเซ็ต learning phase
+- เว้น 3 วันระหว่างการปรับงบ ad set เดียวกัน นับทั้งที่ AI ปรับและที่ปรับด้วยมือ
+- AI ถูกสอนเรื่อง Breakdown Effect จึงไม่แนะนำตัดส่วนที่ CPA เฉลี่ยสูงโดยไม่ดูต้นทุนส่วนเพิ่ม
+- ใช้ Marketing API v27.0 และเลิกส่งฟิลด์ที่ Meta ถอดออกแล้ว
+
+### GitHub ทำงานอัตโนมัติ
+
+- `.github/workflows/ci.yml` ตรวจ type, รัน unit test และ build ทุกครั้งที่ push
+- `.github/workflows/cron.yml` เรียกรอบปรับงบและรายงานตามเวลา (ตั้ง variable `APP_URL` และ secret `CRON_SECRET` ใน repo)
+
 ## หมายเหตุด้านความปลอดภัย
 
 - ระบบล็อกอินเป็นรหัสผ่านเดียวร่วมกัน (`APP_PASSWORD`) ออกแบบให้ใช้คนเดียว/ทีมเดียว ยังไม่มีบัญชีผู้ใช้แยกรายคนหรือสิทธิ์ต่างระดับ

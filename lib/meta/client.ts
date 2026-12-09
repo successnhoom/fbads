@@ -9,7 +9,7 @@ import type {
   TargetingSpec,
 } from "./types";
 
-const API_VERSION = process.env.META_API_VERSION || "v25.0";
+const API_VERSION = process.env.META_API_VERSION || "v27.0";
 // META_GRAPH_URL ใช้ชี้ไป mock server ตอนทดสอบ (ปกติไม่ต้องตั้ง)
 const GRAPH = process.env.META_GRAPH_URL || `https://graph.facebook.com/${API_VERSION}`;
 
@@ -321,7 +321,7 @@ export class MetaClient {
     p: {
       name: string;
       pageId: string;
-      instagramActorId?: string;
+      instagramUserId?: string;
       link: string;
       message: string;
       headline: string;
@@ -342,8 +342,8 @@ export class MetaClient {
     else if (p.imageUrl) link_data.picture = p.imageUrl;
     return this.post<{ id: string }>(`${accountId}/adcreatives`, {
       name: p.name,
-      object_story_spec: { page_id: p.pageId, instagram_actor_id: p.instagramActorId, link_data },
-      degrees_of_freedom_spec: { creative_features_spec: { standard_enhancements: { enroll_status: "OPT_OUT" } } },
+      // instagram_user_id แทน instagram_actor_id (ถูกถอดตั้งแต่ v24) – standard_enhancements ถูกยกเลิกแล้วจึงไม่ส่ง
+      object_story_spec: { page_id: p.pageId, instagram_user_id: p.instagramUserId, link_data },
     });
   }
 

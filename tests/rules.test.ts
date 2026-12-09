@@ -104,3 +104,37 @@ test("แปลงหน่วยเงิน minor units ตามสกุล�
   assert.equal(fromMinor("15050", "THB"), 150.5);
   assert.equal(toMinor(1500, "JPY"), 1500);
 });
+
+// ---------- กฎที่เพิ่มจากงานวิจัย: เพดาน 20% และ cooldown ----------
+import { applyCooldown, effectiveChangePct, BUDGET_COOLDOWN_DAYS } from "../lib/automation/rules";
+
+test("ตั้ง maxChangePct เกิน 20 ก็ถูกจำกัดที่ 20% (กัน learning รีเซ็ต)", () => {
+  const loose = { ...settings, maxChangePct: 50 };
+  assert.equal(effectiveChangePct(loose), 20);
+  const e = adset("a", 400, 800, 20);
+  const out = applyGuardrails([{ entityType: "adset", entityId: "a", entityName: "a", actionType: "scale_up", newBudget: 900, reason: "x", confidence: 0.9, signals: [] }], [e], loose);
+  assert.equal(out[0].newBudget, 480);
+  const p = ruleBasedProposal(e, loose, analyzeSignals(e, loose));
+  assert.equal(p.newBudget, 480);
+});
+
+test("cooldown: ad set ที่เพิ่งปรับงบไม่ถึง 3 วัน จะไม่ถูกปรับงบซ้ำ แต่ยังหยุดได้", () => {
+  const now = new Date("2026-12-09T00:00:00Z");
+  const recent = new Map([["a", new Date("2026-12-08T00:00:00Z")], ["c", new Date("2026-12-01T00:00:00Z")]]);
+  const mk = (id: string, actionType: "scale_up" | "scale_down" | "pause") => ({ entityType: "adset" as const, entityId: id, entityName: id, actionType, currentBudget: 400, newBudget: 480, reason: "x", confidence: 0.9, signals: [] });
+  const out = applyCooldown([mk("a", "scale_up"), mk("b", "scale_up"), mk("c", "scale_down"), { ...mk("a", "pause") }], recent, now);
+  assert.equal(out[0].actionType, "keep");
+  assert.equal(out[0].newBudget, 400);
+  assert.match(out[0].reason, /เพิ่งปรับงบ/);
+  assert.equal(out[1].actionType, "scale_up"); // ไม่เคยปรับ
+  assert.equal(out[2].actionType, "scale_down"); // ปรับไป 8 วันแล้ว เกิน cooldown
+  assert.equal(out[3].actionType, "pause"); // การหยุดไม่ติด cooldown
+  assert.equal(BUDGET_COOLDOWN_DAYS, 3);
+});
+
+test("ผลลัพธ์น้อยกว่า ~50/สัปดาห์ ได้ป้าย low_volume (ไม่บล็อกการตัดสิน)", () => {
+  const few = analyzeSignals(adset("a", 400, 800, 20), settings, 7);
+  assert.ok(few.tags.includes("low_volume"));
+  const many = analyzeSignals(adset("b", 4000, 8000, 200), settings, 7);
+  assert.ok(!many.tags.includes("low_volume"));
+});

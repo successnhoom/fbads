@@ -15,6 +15,21 @@ export interface RuleSettings {
   pauseWhenCpaOver: number | null; // ตัวคูณของ targetCpa
 }
 
+/**
+ * เพดานจากพฤติกรรมของ Meta (ไม่ขึ้นกับการตั้งค่า):
+ * - ปรับงบเกิน 20% ต่อครั้ง = learning phase รีเซ็ต
+ * - ควรเว้นอย่างน้อย 3 วันระหว่างการปรับงบของ ad set เดียวกัน
+ * - ad set ออกจาก learning เมื่อได้ ~50 ผลลัพธ์ภายใน 7 วัน
+ */
+export const MAX_SAFE_CHANGE_PCT = 20;
+export const BUDGET_COOLDOWN_DAYS = 3;
+export const LEARNING_EXIT_RESULTS_PER_WEEK = 50;
+
+/** % ปรับงบที่ใช้จริง = ค่าที่ตั้ง แต่ไม่เกินเพดานปลอดภัย */
+export function effectiveChangePct(s: { maxChangePct: number }) {
+  return Math.max(1, Math.min(s.maxChangePct, MAX_SAFE_CHANGE_PCT));
+}
+
 export type ActionType = "scale_up" | "scale_down" | "pause" | "resume" | "keep";
 
 export interface ProposedAction {
@@ -36,7 +51,7 @@ export interface Signal {
 }
 
 /** วิเคราะห์สัญญาณเชิงตัวเลขของแต่ละ ad set */
-export function analyzeSignals(e: EntityWithMetrics, s: RuleSettings): Signal {
+export function analyzeSignals(e: EntityWithMetrics, s: RuleSettings, lookbackDays = 7): Signal {
   const m = e.metrics;
   const tags: string[] = [];
   const notes: string[] = [];
@@ -71,6 +86,15 @@ export function analyzeSignals(e: EntityWithMetrics, s: RuleSettings): Signal {
   if (m.ctr > 0 && m.ctr < 0.6) { tags.push("ctr_low"); notes.push(`CTR ${m.ctr.toFixed(2)}% ต่ำ ครีเอทีฟอาจไม่ดึงดูด`); }
   if (m.ctr >= 2) tags.push("ctr_high");
 
+  // ปริมาณผลลัพธ์ต่อสัปดาห์เทียบเกณฑ์ออกจาก learning (~50/สัปดาห์) – เป็นข้อมูลประกอบ ไม่ได้บล็อกการตัดสิน
+  if (lookbackDays > 0 && m.results > 0) {
+    const perWeek = (m.results / lookbackDays) * 7;
+    if (perWeek < LEARNING_EXIT_RESULTS_PER_WEEK) {
+      tags.push("low_volume");
+      notes.push(`ได้ประมาณ ${perWeek.toFixed(0)} ผลลัพธ์/สัปดาห์ ต่ำกว่า ~${LEARNING_EXIT_RESULTS_PER_WEEK} ที่ Meta ใช้ออกจาก learning ตัวเลขจึงแกว่งได้มาก`);
+    }
+  }
+
   if (e.prevMetrics && e.prevMetrics.results > 0 && m.results > 0) {
     const cpaChange = (m.cpa - e.prevMetrics.cpa) / e.prevMetrics.cpa;
     if (cpaChange > 0.3) { tags.push("cpa_rising"); notes.push(`CPA แย่ลง ${(cpaChange * 100).toFixed(0)}% เทียบช่วงก่อน`); }
@@ -102,10 +126,10 @@ export function ruleBasedProposal(e: EntityWithMetrics, s: RuleSettings, signal:
     return { ...base, actionType: isPaused ? "keep" : "pause", confidence: 0.85 };
   }
   if ((t.has("cpa_great") || t.has("roas_great")) && !t.has("fatigue") && !t.has("cpa_rising")) {
-    return { ...base, actionType: "scale_up", newBudget: clampBudget(budget * (1 + s.maxChangePct / 100), s), confidence: 0.8 };
+    return { ...base, actionType: "scale_up", newBudget: clampBudget(budget * (1 + effectiveChangePct(s) / 100), s), confidence: 0.8 };
   }
   if (t.has("cpa_bad") || t.has("roas_low") || t.has("cpa_rising") || t.has("fatigue")) {
-    return { ...base, actionType: "scale_down", newBudget: clampBudget(budget * (1 - s.maxChangePct / 100), s), confidence: 0.7 };
+    return { ...base, actionType: "scale_down", newBudget: clampBudget(budget * (1 - effectiveChangePct(s) / 100), s), confidence: 0.7 };
   }
   return base;
 }
@@ -128,8 +152,9 @@ export function applyGuardrails(actions: ProposedAction[], entities: EntityWithM
     const copy: ProposedAction = { ...a, currentBudget: cur };
     if (a.actionType === "scale_up" || a.actionType === "scale_down") {
       if (!cur) { out.push({ ...copy, actionType: "keep", reason: `${a.reason} (ข้าม: ad set นี้ไม่ได้ตั้งงบรายวันเอง อาจใช้งบระดับแคมเปญ)` }); continue; }
-      const maxUp = cur * (1 + s.maxChangePct / 100);
-      const maxDown = cur * (1 - s.maxChangePct / 100);
+      const pct = effectiveChangePct(s);
+      const maxUp = cur * (1 + pct / 100);
+      const maxDown = cur * (1 - pct / 100);
       let nb = a.newBudget ?? cur;
       if (a.actionType === "scale_up") nb = Math.min(nb, maxUp);
       if (a.actionType === "scale_down") nb = Math.max(nb, maxDown);
@@ -160,6 +185,26 @@ export function applyGuardrails(actions: ProposedAction[], entities: EntityWithM
     victim.reason += ` (ยกเลิกการเพิ่มงบ: งบรวมจะเกินเพดาน ${s.dailyBudgetCap})`;
   }
   return out;
+}
+
+/**
+ * Cooldown: ad set ที่เพิ่งถูกปรับงบภายใน BUDGET_COOLDOWN_DAYS จะไม่ถูกปรับงบซ้ำ
+ * (การหยุด/เปิดยังทำได้ เพราะไม่รีเซ็ต learning)
+ */
+export function applyCooldown(actions: ProposedAction[], recentlyChanged: Map<string, Date>, now = new Date()): ProposedAction[] {
+  return actions.map((a) => {
+    if (a.actionType !== "scale_up" && a.actionType !== "scale_down") return a;
+    const last = recentlyChanged.get(a.entityId);
+    if (!last) return a;
+    const days = (now.getTime() - last.getTime()) / 86400000;
+    if (days >= BUDGET_COOLDOWN_DAYS) return a;
+    return {
+      ...a,
+      actionType: "keep" as const,
+      newBudget: a.currentBudget,
+      reason: `${a.reason} (รอก่อน: เพิ่งปรับงบเมื่อ ${days < 1 ? "ไม่ถึง 1" : Math.floor(days)} วันที่แล้ว เว้นอย่างน้อย ${BUDGET_COOLDOWN_DAYS} วันเพื่อไม่ให้ learning รีเซ็ต)`,
+    };
+  });
 }
 
 export function settingsFromDb(s: {

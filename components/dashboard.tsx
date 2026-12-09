@@ -273,7 +273,7 @@ export function EntityRow({ e, currency, onChanged, targetCpa }: { e: EntityWith
           <span className="text-xs text-muted-foreground">−10% / +10%</span>
           {dirty && (
             <>
-              <Button size="sm" variant="success" disabled={busy || budget <= 0} onClick={() => run(() => post({ dailyBudget: budget }), `ปรับงบเป็น ${fmtMoney(budget, currency)}/วัน แล้ว`)}><Check /> บันทึก {fmtMoney(e.dailyBudget, currency)} → {fmtMoney(budget, currency)}</Button>
+              <Button size="sm" variant="success" disabled={busy || budget <= 0} onClick={() => { const pct = e.dailyBudget ? Math.abs(budget - e.dailyBudget) / e.dailyBudget * 100 : 0; if (pct > 20 && !confirm(`ปรับงบครั้งนี้ ${pct.toFixed(0)}% ซึ่งเกิน 20% Meta จะรีเซ็ต learning phase และต้นทุนอาจแกว่ง 2-5 วัน ยืนยันปรับ?`)) return; run(() => post({ dailyBudget: budget }), `ปรับงบเป็น ${fmtMoney(budget, currency)}/วัน แล้ว`); }}><Check /> บันทึก {fmtMoney(e.dailyBudget, currency)} → {fmtMoney(budget, currency)}</Button>
               <Button size="sm" variant="ghost" onClick={() => setBudget(e.dailyBudget ?? 0)}>ยกเลิก</Button>
             </>
           )}

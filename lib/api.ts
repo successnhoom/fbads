@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { ZodError } from "zod";
 import { MetaApiError } from "@/lib/meta/client";
 
 export function ok<T>(data: T, init?: ResponseInit) {
@@ -8,9 +9,17 @@ export function ok<T>(data: T, init?: ResponseInit) {
 export function fail(e: unknown, status = 500) {
   const err = e as Error;
   let message = err?.message || "เกิดข้อผิดพลาด";
+  if (e instanceof ZodError) {
+    message = `ค่าที่กรอกไม่ถูกต้อง: ${e.issues.map((i) => `${i.path.join(".") || "ข้อมูล"} – ${i.message}`).join(", ")}`;
+    status = 400;
+  }
   if (e instanceof MetaApiError) {
     message = `Meta API: ${e.userMessage || e.message}${e.code ? ` (code ${e.code})` : ""}`;
     if (e.code === 190) message += " – token หมดอายุหรือไม่ถูกต้อง กรุณาเชื่อมต่อใหม่";
+    if (e.subcode === 1487225) message += " – ad set นี้ถูกปรับงบครบ 4 ครั้งใน 1 ชั่วโมงแล้ว รอ 60 นาทีแล้วลองใหม่";
+    if (e.subcode === 1487194) message += " – งบต่ำกว่าขั้นต่ำที่ Meta กำหนดสำหรับเป้าหมายนี้";
+    if (e.code === 17 || e.code === 613 || e.code === 80004) message += " – เรียก Meta ถี่เกินโควตา หยุดพักสักครู่แล้วค่อยลองใหม่ (อย่ากดซ้ำ)";
+    if (e.code === 10 || e.code === 200) message += " – token ไม่มีสิทธิ์เข้าถึงเพจหรือบัญชีโฆษณานี้";
     status = e.status >= 400 && e.status < 600 ? e.status : 502;
   }
   console.error("[api]", err);
