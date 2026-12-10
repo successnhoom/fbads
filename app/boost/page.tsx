@@ -10,6 +10,7 @@ import { api, useFetch, type AccountInfo } from "@/lib/client";
 import { cn, fmtMoney } from "@/lib/utils";
 import { STRATEGIES, type BoostLaunchResult, type BoostPlan, type BoostRequest } from "@/lib/ai/boost";
 import type { PagePost } from "@/lib/meta/types";
+import { rankPosts } from "@/lib/boost-score";
 
 const GOAL_EXAMPLES = ["อยากให้คนทักแชทมาสั่งซื้อ", "อยากให้คนในเชียงใหม่รู้จักร้าน", "อยากได้ยอดไลก์และแชร์เยอะ ๆ", "อยากให้คนดูคลิปนี้"];
 
@@ -39,6 +40,7 @@ export default function BoostPage() {
         json: {
           postId: post.id, pageId: post.pageId, postMessage: post.message, postType: post.type,
           engagement: { likes: post.likes, comments: post.comments, shares: post.shares },
+          organicNote: ranked.find((x) => x.id === post.id)?.reason,
           dailyBudget: Number(form.dailyBudget), days: Number(form.days), goal: form.goal, linkUrl: form.linkUrl,
         },
       });
@@ -61,6 +63,7 @@ export default function BoostPage() {
     } catch (e) { toast.error((e as Error).message); } finally { setLaunching(false); }
   };
 
+  const ranked = rankPosts(postData?.posts || []);
   const st = result ? STRATEGIES[result.plan.strategy] : null;
   const tg = result?.plan.targeting as { age_min?: number; age_max?: number; genders?: number[]; geo_locations?: { countries?: string[] } } | undefined;
 
@@ -77,15 +80,18 @@ export default function BoostPage() {
       <div className="grid gap-4 lg:grid-cols-5">
         {/* 1. เลือกโพสต์ */}
         <div className="lg:col-span-3">
-          <h3 className="mb-2 font-semibold">1. เลือกโพสต์ <span className="text-xs font-normal text-muted-foreground">(โพสต์ 90 วันล่าสุดของเพจ)</span></h3>
+          <h3 className="mb-2 font-semibold">1. เลือกโพสต์ <span className="text-xs font-normal text-muted-foreground">(โพสต์ 90 วันล่าสุด เรียงจากผลตอบรับดีที่สุด)</span></h3>
           {postErr && <ErrorBox error={postErr} />}
           {postLoading && <Loading text="กำลังดึงโพสต์ของเพจ..." />}
           {postData && !postData.posts.length && <Empty text="ไม่พบโพสต์ใน 90 วันล่าสุดของเพจนี้ ลองเลือกเพจอื่นที่มุมขวาบน" />}
           <div className="grid gap-3 sm:grid-cols-2">
-            {postData?.posts.map((p) => (
+            {ranked.map((p) => (
               <button key={p.id} onClick={() => { setPost(p); setResult(null); setDone(null); }}
                 className={cn("glass rounded-2xl p-3 text-left transition hover:bg-white/5", post?.id === p.id && "glow-violet")}>
                 {p.picture && <img src={p.picture} alt="" className="mb-2 h-36 w-full rounded-xl object-cover" />}
+                {p.tier === "top" && <div className="mb-2"><Badge variant="success">🔥 แนะนำให้ยิงโพสต์นี้</Badge></div>}
+                {p.tier === "good" && <div className="mb-2"><Badge variant="cyan">ผลตอบรับดี</Badge></div>}
+                {p.tier === "weak" && <div className="mb-2"><Badge variant="muted">ผลตอบรับน้อย</Badge></div>}
                 <p className="line-clamp-3 text-sm">{p.message || <span className="text-muted-foreground">(โพสต์ไม่มีข้อความ)</span>}</p>
                 <div className="mt-2 flex items-center gap-3 text-xs text-muted-foreground">
                   <span className="flex items-center gap-1"><Heart className="h-3 w-3" />{p.likes}</span>
@@ -94,6 +100,7 @@ export default function BoostPage() {
                   {p.type && <Badge variant="muted">{p.type}</Badge>}
                   {p.createdTime && <span className="ml-auto">{new Date(p.createdTime).toLocaleDateString("th-TH")}</span>}
                 </div>
+                <p className="mt-1 text-[11px] text-muted-foreground">{p.reason}</p>
               </button>
             ))}
           </div>

@@ -54,3 +54,16 @@ test("ขอยิงเข้าเว็บแต่ไม่มีลิง�
   const plan = await planBoost(new DemoMetaClient(), { ...base, goal: "อยากให้คนดูคลิป", postType: "photo" }, { currency: "THB", minDailyBudget: 40, useAI: false });
   assert.notEqual(plan.strategy, "video_views");
 });
+
+import { rankPosts } from "../lib/boost-score";
+test("จัดอันดับโพสต์: ตัวที่คนตอบรับเกิน 2 เท่าของค่ากลางได้ป้ายแนะนำ โพสต์นิ่งได้ป้ายอ่อน", () => {
+  const mk = (id: string, likes: number, comments: number, shares: number) => ({ id, pageId: "p", message: id, likes, comments, shares });
+  const r = rankPosts([mk("a", 10, 1, 0), mk("b", 300, 40, 30), mk("c", 12, 2, 1), mk("d", 0, 0, 0), mk("e", 15, 1, 0)]);
+  assert.equal(r[0].id, "b");
+  assert.equal(r[0].tier, "top");
+  assert.match(r[0].reason, /แชร์เยอะ/);
+  assert.equal(r.find((x) => x.id === "d")!.tier, "weak");
+  assert.equal(r.find((x) => x.id === "c")!.tier, "normal");
+  // โพสต์น้อยกว่า 3 ไม่ตัดสินว่าตัวไหนเด่น
+  assert.equal(rankPosts([mk("x", 100, 0, 0), mk("y", 1, 0, 0)])[0].tier, "normal");
+});

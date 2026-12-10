@@ -50,9 +50,9 @@ export default function CreativesPage() {
               <CardHeader>
                 <div className="flex items-center justify-between">
                   <CardTitle>แบบที่ {i + 1}: {v.angle}</CardTitle>
-                  <Badge variant="default">{v.call_to_action}</Badge>
+                  <div className="flex gap-1"><Badge variant="purple">{v.hook_move}</Badge><Badge variant="default">{v.call_to_action}</Badge></div>
                 </div>
-                <CardDescription>ภาพแนะนำ: {v.visual_direction}</CardDescription>
+                <CardDescription>พูดกับ: {v.segment} · แรงจูงใจ: {v.motivation}<br />ภาพแนะนำ: {v.visual_direction}</CardDescription>
               </CardHeader>
               <CardContent className="space-y-2 text-sm">
                 <div className="rounded-md bg-muted p-3 whitespace-pre-wrap">{v.primary_text}<Button size="sm" variant="ghost" className="ml-2" onClick={() => copy(v.primary_text)}><Copy /></Button></div>

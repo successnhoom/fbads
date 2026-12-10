@@ -25,6 +25,7 @@ export const BoostRequestSchema = z.object({
   postMessage: z.string().default(""),
   postType: z.string().optional(),
   engagement: z.object({ likes: z.number(), comments: z.number(), shares: z.number() }).optional(),
+  organicNote: z.string().max(300).optional(),
   dailyBudget: z.number().positive(),
   days: z.number().int().min(1).max(90).default(7),
   goal: z.string().min(2),
@@ -103,6 +104,7 @@ export async function planBoost(client: MetaClient, req: BoostRequest, ctx: { cu
 ลิงก์เว็บไซต์: ${req.linkUrl || "ไม่มี"}
 ชนิดโพสต์: ${req.postType || "ไม่ทราบ"}
 ยอดเดิมของโพสต์: ${req.engagement ? `ไลก์ ${req.engagement.likes} คอมเมนต์ ${req.engagement.comments} แชร์ ${req.engagement.shares}` : "ไม่ทราบ"}
+ผลตอบรับเทียบโพสต์อื่นของเพจ: ${req.organicNote || "ไม่ทราบ"}
 ข้อความในโพสต์:
 """${req.postMessage.slice(0, 1500)}"""
 
@@ -118,6 +120,7 @@ export async function planBoost(client: MetaClient, req: BoostRequest, ctx: { cu
 - งบน้อยกว่า 200 ต่อวัน ควรใช้เป้ากว้าง (use_broad=true) และอย่าแคบอายุเกินไป เพื่อให้ระบบเรียนรู้ได้
 - ครีเอทีฟคือตัวกำหนดกลุ่มเป้าหมาย ใช้ interest เฉพาะเมื่อสินค้าเฉพาะกลุ่มชัดเจน
 - อายุต่ำสุดที่ยิงได้ในไทยคือ 20 ปี
+- ถ้าผลตอบรับของโพสต์นี้ต่ำกว่าโพสต์อื่นของเพจ ให้เตือนใน warnings ว่าควรลองโพสต์ที่คนตอบรับดีกว่า เพราะเงินช่วยขยายสิ่งที่เวิร์กอยู่แล้ว ไม่ได้ช่วยโพสต์ที่นิ่ง
 - อย่าการันตีตัวเลขผลลัพธ์`,
       });
     } catch (e) {

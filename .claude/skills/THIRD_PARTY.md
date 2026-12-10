@@ -9,6 +9,7 @@ These skills were copied from public GitHub repositories on 2026-12-09. Each fol
 | `meta-ads-api-guide/` | https://github.com/YSY-99/meta-ads-api-field-guide (`.claude-template/skills/meta-ads` + 6 files of `docs/`) | `077a52b6e7c5` | MIT | skill renamed from `meta-ads`; links repointed to `references/`; reference table trimmed to the bundled files |
 | `meta-ads-decision-system/references/` | https://github.com/coreyhaines31/marketingskills (`skills/ads/references/`) | `911ac974ec2f` | MIT | reference files unchanged; `SKILL.md` wrapper written for this project |
 | `meta-ads-audit/references/` | https://github.com/AgriciDaniel/claude-ads (`plugins/paid-ads/skills/ads/references/`, 5 Meta files) | `660b53340df3` | MIT | reference files unchanged; `SKILL.md` wrapper written for this project; the plugin's Python engine, other platforms and install scripts are not included |
+| `meta-ads-creative/references/` | https://github.com/coreyhaines31/marketingskills (`skills/ad-creative/references/hook-system.md`, `awareness-headlines.md`, `skills/ads/references/ad-copy-templates.md`) | `911ac974ec2f` | MIT | reference files unchanged; `SKILL.md` wrapper written for this project |
 
 Notes on freshness: `meta-ads-api-guide` was last verified by its author against Marketing API v24.0. Version numbers in it are historical; this project targets v27.0.
 
