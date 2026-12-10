@@ -3,7 +3,7 @@ import { SESSION_COOKIE, authEnabled, expectedSessionValue, safeEqual } from "@/
 import { isDemoMode, realAccountBlocker } from "@/lib/env";
 
 // เส้นทางที่เข้าได้โดยไม่ต้องล็อกอิน
-const PUBLIC = ["/login", "/api/auth/login", "/api/cron/"];
+const PUBLIC = ["/login", "/api/auth/login", "/api/cron/", "/go/"];
 
 export async function middleware(req: NextRequest) {
   const { pathname, search } = req.nextUrl;
