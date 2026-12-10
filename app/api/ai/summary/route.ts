@@ -6,8 +6,8 @@ import { askJSON } from "@/lib/ai/claude";
 import { compactEntity } from "@/lib/meta/insights";
 import { buildBrief } from "@/lib/summary";
 
-// AI ใช้เวลาคิด 1-3 นาที – ขยายเวลาทำงานของฟังก์ชันบน serverless
-export const maxDuration = 300;
+// เพดานของ Vercel แผน Hobby คือ 60 วินาที (เปิด Fluid Compute หรือแผน Pro แล้วค่อยเพิ่มได้)
+export const maxDuration = 60;
 
 const Schema = z.object({
   headline: z.string().describe("สรุป 1 ประโยค ภาษาง่าย ๆ สำหรับเจ้าของร้าน"),

@@ -2,7 +2,7 @@ import { fail, ok, requireCronAuth } from "@/lib/api";
 import { ensureSchema, prisma } from "@/lib/db";
 import { runOptimization } from "@/lib/automation/run";
 
-export const maxDuration = 300;
+export const maxDuration = 60;
 
 /** เรียกโดย cron (Vercel Cron / GitHub Actions / cron-job.org) ทุก ๆ ชั่วโมงหรือวันละครั้ง */
 export async function GET(req: Request) {

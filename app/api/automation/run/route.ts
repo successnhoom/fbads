@@ -2,8 +2,8 @@ import { handler, ok } from "@/lib/api";
 import { requireAccount } from "@/lib/accounts";
 import { runOptimization } from "@/lib/automation/run";
 
-// AI ใช้เวลาคิด 1-3 นาที – ขยายเวลาทำงานของฟังก์ชันบน serverless
-export const maxDuration = 300;
+// เพดานของ Vercel แผน Hobby คือ 60 วินาที (เปิด Fluid Compute หรือแผน Pro แล้วค่อยเพิ่มได้)
+export const maxDuration = 60;
 
 /** รันรอบ optimize ทันที (จากปุ่มในหน้าเว็บ) */
 export const POST = handler(async (req) => {
