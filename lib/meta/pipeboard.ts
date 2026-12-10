@@ -11,8 +11,8 @@
  * - get_adsets ไม่มี cursor หน้าถัดไป → ดึงได้สูงสุด 500 ad set ต่อบัญชี
  * - การสร้างโฆษณาต้องมีรูปภาพ (URL หรือ hash)
  */
-import { MetaApiError, MetaClient, toMinor } from "./client";
-import type { MetaAd, MetaAdAccount, MetaAdSet, MetaCampaign, MetaInsightRow, ReachEstimate, TargetingInterest, TargetingSpec } from "./types";
+import { MetaApiError, MetaClient, pickRegulation, toMinor } from "./client";
+import type { AdRegulation, PagePost, MetaAd, MetaAdAccount, MetaAdSet, MetaCampaign, MetaInsightRow, ReachEstimate, TargetingInterest, TargetingSpec } from "./types";
 
 export const PIPEBOARD_PREFIX = "pipeboard:";
 const DEFAULT_URL = "https://meta-ads.mcp.pipeboard.co/";
@@ -352,7 +352,7 @@ export class PipeboardMetaClient extends MetaClient {
 
   override async createAdSet(
     accountId: string,
-    p: { name: string; campaignId: string; dailyBudget?: number; currency: string; optimizationGoal: string; billingEvent?: string; targeting: TargetingSpec; promotedObject?: Record<string, unknown>; destinationType?: string; status?: "ACTIVE" | "PAUSED"; startTime?: string },
+    p: { name: string; campaignId: string; dailyBudget?: number; currency: string; optimizationGoal: string; billingEvent?: string; targeting: TargetingSpec; promotedObject?: Record<string, unknown>; destinationType?: string; status?: "ACTIVE" | "PAUSED"; startTime?: string; endTime?: string; regulation?: AdRegulation; dryRun?: boolean },
   ) {
     const r = await this.tool<Json>("create_adset", {
       account_id: accountId,
@@ -360,13 +360,19 @@ export class PipeboardMetaClient extends MetaClient {
       name: p.name,
       optimization_goal: p.optimizationGoal,
       billing_event: p.billingEvent || "IMPRESSIONS",
+      bid_strategy: "LOWEST_COST_WITHOUT_CAP", // ไม่ระบุแล้ว Pipeboard ตอบว่าต้องใส่ bid amount
       status: p.status || "PAUSED",
       daily_budget: p.dailyBudget ? toMinor(p.dailyBudget, p.currency) : undefined,
       targeting: p.targeting,
       promoted_object: p.promotedObject,
       destination_type: p.destinationType,
       start_time: p.startTime,
+      end_time: p.endTime,
+      regional_regulated_categories: p.regulation?.categories,
+      regional_regulation_identities: p.regulation?.identities,
+      dry_run: p.dryRun || undefined,
     });
+    if (p.dryRun) return { id: "dry_run" };
     this.invalidate();
     return { id: this.idOf(r, "adset") };
   }
@@ -392,6 +398,56 @@ export class PipeboardMetaClient extends MetaClient {
       description: p.description,
       call_to_action_type: p.callToAction || "LEARN_MORE",
     });
+    return { id: this.idOf(r, "creative") };
+  }
+
+  override async latestRegulation(accountId: string): Promise<AdRegulation | undefined> {
+    const r = await this.tool<{ data?: Array<Record<string, unknown>> }>("get_adsets", { account_id: accountId, limit: 25, fields: "id,regional_regulated_categories,regional_regulation_identities" }, { cacheable: true });
+    return pickRegulation(r.data || []);
+  }
+
+  override async pagePosts(pageId: string, accountId?: string, limit = 25): Promise<PagePost[]> {
+    const r = await this.tool<{ results?: Array<{ page_id?: string; page_name?: string; posts?: Json[] }> }>(
+      "get_facebook_posts",
+      { page_id: pageId, account_id: accountId || this.accountId, time_range: "last_90d", limit: Math.min(50, limit), include_insights: false },
+      { cacheable: true },
+    );
+    const out: PagePost[] = [];
+    for (const pg of r.results || []) {
+      for (const x of pg.posts || []) {
+        const raw = String(x.post_id || x.id || "");
+        if (!raw) continue;
+        const pid = String(pg.page_id || pageId);
+        out.push({
+          id: raw.includes("_") ? raw : `${pid}_${raw}`,
+          pageId: pid,
+          pageName: pg.page_name,
+          message: String(x.message || ""),
+          createdTime: x.created_time as string | undefined,
+          permalink: x.permalink_url as string | undefined,
+          picture: x.full_picture as string | undefined,
+          type: x.type as string | undefined,
+          likes: Number(x.likes_count || 0),
+          comments: Number(x.comments_count || 0),
+          shares: Number(x.shares_count || 0),
+        });
+      }
+    }
+    return out;
+  }
+
+  override async createPostCreative(accountId: string, p: { name: string; pageId: string; objectStoryId: string; callToAction?: string; link?: string; messenger?: boolean; dryRun?: boolean }) {
+    const r = await this.tool<Json>("create_existing_post_ad_creative", {
+      account_id: accountId,
+      page_id: p.pageId,
+      object_story_id: p.objectStoryId,
+      name: p.name,
+      call_to_action_type: p.callToAction,
+      link_url: p.link,
+      app_destination: p.messenger ? "MESSENGER" : undefined,
+      dry_run: p.dryRun || undefined,
+    });
+    if (p.dryRun) return { id: "dry_run" };
     return { id: this.idOf(r, "creative") };
   }
 

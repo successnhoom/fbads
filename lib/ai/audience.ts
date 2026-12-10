@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { askJSON } from "./claude";
 import type { MetaClient } from "@/lib/meta/client";
-import type { TargetingInterest, TargetingSpec } from "@/lib/meta/types";
+import { minTargetAge, type TargetingInterest, type TargetingSpec } from "@/lib/meta/types";
 
 export const AudienceBriefSchema = z.object({
   product: z.string().min(2),
@@ -95,8 +95,8 @@ export async function resolveSegments(client: MetaClient, accountId: string, pla
     }
     const targeting: TargetingSpec = {
       geo_locations: { countries },
-      age_min: seg.age_min,
-      age_max: seg.age_max,
+      age_min: Math.max(minTargetAge(countries), seg.age_min),
+      age_max: Math.max(minTargetAge(countries), seg.age_max),
       genders: seg.genders.length === 1 ? [seg.genders[0] === "male" ? 1 : 2] : undefined,
       flexible_spec: interests.length ? [{ interests: interests.map((i) => ({ id: i.id, name: i.name })) }] : undefined,
       targeting_automation: { advantage_audience: interests.length ? 0 : 1 },

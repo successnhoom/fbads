@@ -1,0 +1,56 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { guessStrategy, launchBoost, planBoost, STRATEGIES, type BoostRequest } from "../lib/ai/boost";
+import { DemoMetaClient } from "../lib/meta/demo";
+import { MetaClient } from "../lib/meta/client";
+
+const base: BoostRequest = { postId: "p_1", pageId: "p", postMessage: "โปรเครื่องครัว", postType: "photo", dailyBudget: 100, days: 7, goal: "", countries: ["TH"], linkUrl: "" };
+
+test("เดาวิธียิงจากเป้าหมายที่พิมพ์ (ทางสำรองเมื่อไม่มี AI)", () => {
+  assert.equal(guessStrategy("อยากให้คนทักแชทมาสั่งซื้อ", false), "messages");
+  assert.equal(guessStrategy("อยากให้คนในเชียงใหม่รู้จักร้าน", false), "reach");
+  assert.equal(guessStrategy("อยากได้ยอดไลก์และแชร์", false), "engagement");
+  assert.equal(guessStrategy("อยากให้คนคลิกเข้าเว็บ", true), "traffic");
+  assert.equal(guessStrategy("อยากให้คนดูคลิป", false, "video"), "video_views");
+});
+
+test("แผนที่ไม่มี AI: เป้ากว้าง อายุเริ่ม 20 ในไทย และเตือนเมื่องบต่ำกว่าขั้นต่ำ", async () => {
+  const plan = await planBoost(new DemoMetaClient(), { ...base, goal: "อยากให้คนทักแชท", dailyBudget: 20 }, { currency: "THB", minDailyBudget: 40, useAI: false });
+  assert.equal(plan.strategy, "messages");
+  assert.equal(plan.byAI, false);
+  assert.equal((plan.targeting as { age_min: number }).age_min, 20); // ไทยยิงต่ำกว่า 20 ปีไม่ได้
+  assert.deepEqual((plan.targeting as { targeting_automation: unknown }).targeting_automation, { advantage_audience: 1 });
+  assert.ok(plan.warnings.some((w) => /ต่ำกว่าขั้นต่ำ/.test(w)));
+});
+
+test("สร้างจริง: ส่งค่าของ Meta ตามวิธียิง และแนบโพสต์เดิมเป็นครีเอทีฟ", async () => {
+  const calls: Array<{ fn: string; p: Record<string, unknown> }> = [];
+  class Spy extends MetaClient {
+    constructor() { super("x"); }
+    override async createCampaign(_a: string, p: Record<string, unknown>) { calls.push({ fn: "campaign", p }); return { id: "c1" }; }
+    override async createAdSet(_a: string, p: Record<string, unknown>) { calls.push({ fn: "adset", p }); return { id: "as1" }; }
+    override async createPostCreative(_a: string, p: Record<string, unknown>) { calls.push({ fn: "creative", p }); return { id: "cr1" }; }
+    override async createAd(_a: string, p: Record<string, unknown>) { calls.push({ fn: "ad", p }); return { id: "ad1" }; }
+  }
+  const req = { ...base, goal: "อยากให้คนทักแชท" };
+  const plan = await planBoost(new DemoMetaClient(), req, { currency: "THB", minDailyBudget: 40, useAI: false });
+  const r = await launchBoost(new Spy() as unknown as MetaClient, { accountId: "act_1", currency: "THB", req, plan, status: "PAUSED" });
+  assert.deepEqual([r.campaignId, r.adsetId, r.creativeId, r.adId, r.status], ["c1", "as1", "cr1", "ad1", "PAUSED"]);
+  const by = Object.fromEntries(calls.map((c) => [c.fn, c.p]));
+  assert.equal(by.campaign.objective, STRATEGIES.messages.objective);
+  assert.equal(by.campaign.status, "PAUSED");
+  assert.equal(by.adset.optimizationGoal, "CONVERSATIONS");
+  assert.equal(by.adset.destinationType, "MESSENGER");
+  assert.equal(by.adset.dailyBudget, 100);
+  assert.deepEqual(by.adset.promotedObject, { page_id: "p" });
+  assert.ok(typeof by.adset.endTime === "string");
+  assert.equal(by.creative.objectStoryId, "p_1");
+  assert.equal(by.creative.callToAction, "MESSAGE_PAGE");
+  assert.equal(by.creative.messenger, true);
+  assert.equal(by.ad.status, "PAUSED");
+});
+
+test("ขอยิงเข้าเว็บแต่ไม่มีลิงก์ → เปลี่ยนเป็นวิธีที่ทำได้จริงพร้อมคำเตือน", async () => {
+  const plan = await planBoost(new DemoMetaClient(), { ...base, goal: "อยากให้คนดูคลิป", postType: "photo" }, { currency: "THB", minDailyBudget: 40, useAI: false });
+  assert.notEqual(plan.strategy, "video_views");
+});

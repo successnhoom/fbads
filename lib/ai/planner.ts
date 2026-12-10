@@ -2,7 +2,7 @@ import { z } from "zod";
 import { askJSON } from "./claude";
 import { CreativeVariantSchema } from "./creative";
 import type { MetaClient } from "@/lib/meta/client";
-import type { TargetingSpec } from "@/lib/meta/types";
+import { minTargetAge, type TargetingSpec } from "@/lib/meta/types";
 
 export const PlanBriefSchema = z.object({
   product: z.string().min(2),
@@ -98,6 +98,7 @@ export async function launchPlan(
   const destinationType = plan.optimization_goal === "CONVERSATIONS" ? "MESSENGER" : undefined;
   const link = brief.landingUrl || `https://www.facebook.com/${p.pageId}`;
 
+  const regulation = await client.latestRegulation(p.accountId).catch(() => undefined);
   const result: LaunchResult = { campaignId: camp.id, adsets: [] };
   for (const as of plan.adsets) {
     const warnings: string[] = [];
@@ -113,8 +114,8 @@ export async function launchPlan(
     }
     const targeting: TargetingSpec = {
       geo_locations: { countries: brief.countries },
-      age_min: as.age_min,
-      age_max: as.age_max,
+      age_min: Math.max(minTargetAge(brief.countries), as.age_min),
+      age_max: Math.max(minTargetAge(brief.countries), as.age_max),
       genders: as.genders.length === 1 ? [as.genders[0] === "male" ? 1 : 2] : undefined,
       flexible_spec: interests.length ? [{ interests }] : undefined,
       targeting_automation: { advantage_audience: interests.length ? 0 : 1 },
@@ -129,6 +130,7 @@ export async function launchPlan(
       promotedObject,
       destinationType,
       status,
+      regulation,
     });
     const ads: Array<{ id: string; creativeId: string }> = [];
     for (const [i, c] of as.creatives.entries()) {

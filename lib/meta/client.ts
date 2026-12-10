@@ -1,4 +1,6 @@
 import type {
+  AdRegulation,
+  PagePost,
   MetaAd,
   MetaAdAccount,
   MetaAdSet,
@@ -300,6 +302,8 @@ export class MetaClient {
       destinationType?: string;
       status?: "ACTIVE" | "PAUSED";
       startTime?: string;
+      endTime?: string;
+      regulation?: AdRegulation;
     },
   ) {
     return this.post<{ id: string }>(`${accountId}/adsets`, {
@@ -314,6 +318,9 @@ export class MetaClient {
       destination_type: p.destinationType,
       status: p.status || "PAUSED",
       start_time: p.startTime,
+      end_time: p.endTime,
+      regional_regulated_categories: p.regulation?.categories,
+      regional_regulation_identities: p.regulation?.identities,
     });
   }
 
@@ -348,6 +355,48 @@ export class MetaClient {
     });
   }
 
+  /**
+   * ค่าตัวตนผู้ลงโฆษณาจาก ad set ล่าสุดของบัญชีที่มีค่านี้ (ให้สิทธิ์ตัวที่ครอบคลุมไทยก่อน)
+   * ใช้แนบกับ ad set ใหม่ เพราะ Meta ปฏิเสธการสร้างถ้าไม่มี
+   */
+  async latestRegulation(accountId: string): Promise<AdRegulation | undefined> {
+    const r = await this.get<{ data: Array<Record<string, unknown>> }>(`${accountId}/adsets`, { fields: "id,regional_regulated_categories,regional_regulation_identities", limit: 25 });
+    return pickRegulation(r.data || []);
+  }
+
+  /** โพสต์ล่าสุดของเพจ (ต้องใช้ page access token ซึ่งได้จาก me/accounts) */
+  async pagePosts(pageId: string, _accountId?: string, limit = 25): Promise<PagePost[]> {
+    const pages = await this.getAll<{ id: string; name: string; access_token?: string }>("me/accounts", { fields: "id,name,access_token" });
+    const page = pages.find((x) => x.id === pageId);
+    if (!page?.access_token) throw new Error("token นี้ไม่มีสิทธิ์อ่านโพสต์ของเพจนี้ (ต้องมี pages_read_engagement)");
+    const r = await new MetaClient(page.access_token).get<{ data: Array<Record<string, unknown>> }>(`${pageId}/published_posts`, {
+      fields: "id,message,created_time,permalink_url,full_picture,status_type,shares,likes.summary(true).limit(0),comments.summary(true).limit(0)",
+      limit,
+    });
+    return (r.data || []).map((x) => ({
+      id: String(x.id),
+      pageId,
+      pageName: page.name,
+      message: String(x.message || ""),
+      createdTime: x.created_time as string | undefined,
+      permalink: x.permalink_url as string | undefined,
+      picture: x.full_picture as string | undefined,
+      type: x.status_type as string | undefined,
+      likes: Number((x.likes as { summary?: { total_count?: number } } | undefined)?.summary?.total_count || 0),
+      comments: Number((x.comments as { summary?: { total_count?: number } } | undefined)?.summary?.total_count || 0),
+      shares: Number((x.shares as { count?: number } | undefined)?.count || 0),
+    }));
+  }
+
+  /** สร้างครีเอทีฟจากโพสต์เดิมของเพจ (ยอดไลก์/คอมเมนต์เดิมติดไปด้วย) */
+  createPostCreative(accountId: string, p: { name: string; pageId: string; objectStoryId: string; callToAction?: string; link?: string; messenger?: boolean }) {
+    return this.post<{ id: string }>(`${accountId}/adcreatives`, {
+      name: p.name,
+      object_story_id: p.objectStoryId,
+      call_to_action: p.callToAction ? { type: p.callToAction, value: p.messenger ? { app_destination: "MESSENGER" } : p.link ? { link: p.link } : undefined } : undefined,
+    });
+  }
+
   createAd(accountId: string, p: { name: string; adsetId: string; creativeId: string; status?: "ACTIVE" | "PAUSED" }) {
     return this.post<{ id: string }>(`${accountId}/ads`, {
       name: p.name,
@@ -365,6 +414,13 @@ export class MetaClient {
       lookalike_spec: { type: "similarity", country: p.country, ratio: p.ratio ?? 0.01 },
     });
   }
+}
+
+export function pickRegulation(rows: Array<Record<string, unknown>>): AdRegulation | undefined {
+  const usable = rows
+    .map((a) => ({ categories: (a.regional_regulated_categories as string[] | undefined) || [], identities: (a.regional_regulation_identities as Record<string, string> | undefined) || {} }))
+    .filter((x) => x.categories.length && Object.values(x.identities).some(Boolean));
+  return usable.find((x) => x.categories.includes("THAILAND_UNIVERSAL")) || usable[0];
 }
 
 // ---------- OAuth ----------
