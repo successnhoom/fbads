@@ -67,3 +67,12 @@ test("จัดอันดับโพสต์: ตัวที่คนตอ
   // โพสต์น้อยกว่า 3 ไม่ตัดสินว่าตัวไหนเด่น
   assert.equal(rankPosts([mk("x", 100, 0, 0), mk("y", 1, 0, 0)])[0].tier, "normal");
 });
+
+test("ปิด Advantage+ เมื่อจำกัดอายุเกินที่ Meta ยอม", async () => {
+  const { normalizeTargeting } = await import("../lib/meta/types");
+  const adv = { advantage_audience: 1 as const };
+  assert.equal(normalizeTargeting({ age_min: 20, age_max: 65, targeting_automation: adv }).targeting_automation.advantage_audience, 1);
+  assert.equal(normalizeTargeting({ age_min: 20, age_max: 45, targeting_automation: adv }).targeting_automation.advantage_audience, 0);
+  assert.equal(normalizeTargeting({ age_min: 30, age_max: 65, targeting_automation: adv }).targeting_automation.advantage_audience, 0);
+  assert.equal(normalizeTargeting<{ age_min: number; age_max: number; targeting_automation?: { advantage_audience: 0 | 1 } }>({ age_min: 30, age_max: 40 }).targeting_automation, undefined);
+});

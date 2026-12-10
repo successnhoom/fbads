@@ -130,3 +130,21 @@ model CampaignPlan {
   launchedIds String?  // JSON ids ที่สร้างใน Meta
   createdAt   DateTime @default(now())
 }
+
+/// หน้าคั่น (bridge page) สำหรับลิงก์ affiliate – ฝังพิกเซลแล้วส่งต่อไปร้านค้าปลายทาง
+model BridgePage {
+  id          String   @id @default(cuid())
+  slug        String   @unique
+  accountId   String?
+  title       String
+  description String   @default("")
+  price       String?
+  imageData   String?  // data URL ของรูปที่ย่อแล้ว
+  targetUrl   String
+  pixelId     String?
+  buttonText  String   @default("ดูราคาล่าสุดใน Shopee")
+  views       Int      @default(0)
+  clicks      Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}

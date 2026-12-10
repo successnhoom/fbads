@@ -10,6 +10,7 @@ import type {
   TargetingInterest,
   TargetingSpec,
 } from "./types";
+import { normalizeTargeting } from "./types";
 
 const API_VERSION = process.env.META_API_VERSION || "v27.0";
 // META_GRAPH_URL ใช้ชี้ไป mock server ตอนทดสอบ (ปกติไม่ต้องตั้ง)
@@ -313,7 +314,7 @@ export class MetaClient {
       billing_event: p.billingEvent || "IMPRESSIONS",
       optimization_goal: p.optimizationGoal,
       bid_strategy: "LOWEST_COST_WITHOUT_CAP",
-      targeting: p.targeting,
+      targeting: normalizeTargeting(p.targeting),
       promoted_object: p.promotedObject,
       destination_type: p.destinationType,
       status: p.status || "PAUSED",
