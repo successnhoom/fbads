@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { handler, ok } from "@/lib/api";
+import { invalidateSnapshots } from "@/lib/snapshot-cache";
 import { requireAccount } from "@/lib/accounts";
 import { BoostPlanSchema, BoostRequestSchema, launchBoost, STRATEGIES } from "@/lib/ai/boost";
 import { prisma } from "@/lib/db";
@@ -25,5 +26,6 @@ export const POST = handler(async (req) => {
       appliedAt: new Date(),
     },
   });
+  await invalidateSnapshots(account.id);
   return ok(result);
 });

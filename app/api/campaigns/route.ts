@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { handler, ok } from "@/lib/api";
+import { invalidateSnapshots } from "@/lib/snapshot-cache";
 import { requireAccount } from "@/lib/accounts";
 import { prisma } from "@/lib/db";
 
@@ -19,5 +20,6 @@ export const POST = handler(async (req) => {
   await prisma.actionLog.create({
     data: { accountId: account.id, entityType: "campaign", entityId: r.id, entityName: body.name, actionType: "create", afterJson: JSON.stringify(body), reason: "สร้างแคมเปญจากแดชบอร์ด", status: "applied", appliedAt: new Date() },
   });
+  await invalidateSnapshots(account.id);
   return ok(r);
 });

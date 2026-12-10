@@ -16,8 +16,9 @@ import { fmtMoney, fmtNum, fmtPct } from "@/lib/utils";
 
 export default function CampaignsPage() {
   const [days, setDays] = useState(7);
+  const [nonce, setNonce] = useState(0);
   const [tab, setTab] = useState<"campaign" | "adset" | "ad">("adset");
-  const { data, error, loading, reload } = useFetch<{ account: { currency: string }; snapshot: AccountSnapshot }>(`/api/overview?days=${days}&ads=1`);
+  const { data, error, loading, reload } = useFetch<{ account: { currency: string }; snapshot: AccountSnapshot }>(`/api/overview?days=${days}${nonce ? `&fresh=${nonce}` : ""}`);
   const [busy, setBusy] = useState<string | null>(null);
 
   const act = async (e: EntityWithMetrics, body: { status?: "ACTIVE" | "PAUSED"; dailyBudget?: number }) => {
@@ -45,7 +46,7 @@ export default function CampaignsPage() {
         <Select value={days} onChange={(e) => setDays(Number(e.target.value))} className="w-32">
           <option value={1}>วันนี้</option><option value={3}>3 วัน</option><option value={7}>7 วัน</option><option value={14}>14 วัน</option><option value={30}>30 วัน</option>
         </Select>
-        <Button variant="outline" size="sm" onClick={reload}><RefreshCw /> รีเฟรช</Button>
+        <Button variant="outline" size="sm" onClick={() => setNonce(Date.now())}><RefreshCw /> รีเฟรช</Button>
       </PageHeader>
 
       <div className="mb-4 flex gap-1 rounded-md bg-muted p-1 text-sm w-fit">

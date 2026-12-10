@@ -1,4 +1,5 @@
 import { handler, ok } from "@/lib/api";
+import { invalidateSnapshots } from "@/lib/snapshot-cache";
 import { requireAccount } from "@/lib/accounts";
 import { prisma } from "@/lib/db";
 
@@ -25,6 +26,7 @@ export const POST = handler<{ params: Promise<{ id: string }> }>(async (req, ctx
       appliedAt: new Date(),
     },
   });
+  await invalidateSnapshots(account.id);
   return ok(results);
 });
 
@@ -46,5 +48,6 @@ export const DELETE = handler<{ params: Promise<{ id: string }> }>(async (req, c
       appliedAt: new Date(),
     },
   });
+  await invalidateSnapshots(account.id);
   return ok(r);
 });

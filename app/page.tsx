@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Empty, ErrorBox, Loading } from "@/components/ui/misc";
 import { PendingActions } from "@/components/pending-actions";
 import { SetupBanner } from "@/components/setup-status";
+import { AdReviewCard } from "@/components/ad-review";
 import { AgeGenderChart, AiBrief, Collapsible, Donut, EntityRow, KpiRow, QuickCreate, TrendChart } from "@/components/dashboard";
 import { api, useFetch } from "@/lib/client";
 import type { AccountSnapshot } from "@/lib/meta/data";
@@ -23,7 +24,11 @@ export default function Dashboard() {
   const [showCreate, setShowCreate] = useState(false);
   const [deep, setDeep] = useState<Deep | null>(null);
   const [deepLoading, setDeepLoading] = useState(false);
-  const { data, error, loading, reload } = useFetch<{ account: { id: string; name: string; currency: string }; snapshot: AccountSnapshot }>(`/api/overview?days=${days}&breakdowns=1`);
+  // nonce > 0 = ผู้ใช้กดรีเฟรช ให้ข้ามข้อมูลที่จำไว้ (ปกติจำ 15 นาทีเพื่อประหยัดโควตา)
+  const [nonce, setNonce] = useState(0);
+  const { data, error, loading, reload } = useFetch<{ account: { id: string; name: string; currency: string }; snapshot: AccountSnapshot; cachedAt?: string; fromCache?: boolean }>(`/api/overview?days=${days}${nonce ? `&fresh=${nonce}` : ""}`);
+  const [version, setVersion] = useState(0);
+  const changed = () => { setVersion((v) => v + 1); reload(); };
   const { data: settings } = useFetch<AutomationSettings>("/api/automation/settings");
 
   const brief: Brief | null = useMemo(
@@ -84,11 +89,11 @@ export default function Dashboard() {
 
   return (
     <div className="space-y-6">
-      <Header accountName={account.name} since={s.since} until={s.until}>
+      <Header accountName={account.name} since={s.since} until={s.until} cachedAt={data.cachedAt}>
         <Select value={days} onChange={(e) => { setDays(Number(e.target.value)); setDeep(null); }} className="w-32">
           <option value={1}>วันนี้</option><option value={3}>3 วัน</option><option value={7}>7 วัน</option><option value={14}>14 วัน</option><option value={30}>30 วัน</option>
         </Select>
-        <Button variant="outline" size="sm" onClick={reload}><RefreshCw /> รีเฟรช</Button>
+        <Button variant="outline" size="sm" onClick={() => setNonce(Date.now())} title="ดึงตัวเลขล่าสุดจาก Meta"><RefreshCw /> รีเฟรช</Button>
         <Button size="sm" className="bg-gradient-to-r from-violet-600 to-cyan-500 hover:opacity-90" onClick={() => setShowCreate(true)}><Plus /> สร้างแคมเปญ</Button>
       </Header>
 
@@ -105,6 +110,8 @@ export default function Dashboard() {
         </div>
         <PendingActions />
       </div>
+
+      <AdReviewCard days={days} version={version} onChanged={changed} />
 
       <div className="grid gap-4 md:grid-cols-3">
         <div className="glass rounded-2xl p-5"><h3 className="mb-2 font-semibold">งบไปที่ไหน (ตามแคมเปญ)</h3><Donut data={campaignSpend} label="แคมเปญ" /></div>
@@ -126,7 +133,7 @@ export default function Dashboard() {
         ) : (
           <Collapsible title={tab === "adset" ? "Ad set ทั้งหมด" : "แคมเปญทั้งหมด"} count={list.length}>
             <div className="grid gap-3 xl:grid-cols-2">
-              {list.map((e) => <EntityRow key={e.id} e={e} currency={cur} onChanged={reload} targetCpa={settings?.targetCpa} />)}
+              {list.map((e) => <EntityRow key={e.id} e={e} currency={cur} onChanged={changed} targetCpa={settings?.targetCpa} />)}
             </div>
           </Collapsible>
         )}
@@ -137,13 +144,13 @@ export default function Dashboard() {
   );
 }
 
-function Header({ accountName, since, until, children }: { accountName?: string; since?: string; until?: string; children?: React.ReactNode }) {
+function Header({ accountName, since, until, cachedAt, children }: { accountName?: string; since?: string; until?: string; cachedAt?: string; children?: React.ReactNode }) {
   return (
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div>
         <div className="flex items-center gap-2 text-xs text-muted-foreground"><span className="pulse-dot inline-block h-2 w-2 rounded-full bg-emerald-400 text-emerald-400" /> AI Live · เชื่อมต่อ Meta Marketing API</div>
         <h1 className="mt-1 text-2xl font-semibold md:text-3xl"><span className="text-gradient">แดชบอร์ด AI</span>{accountName ? ` – ${accountName}` : ""}</h1>
-        {since && <p className="mt-1 text-sm text-muted-foreground">ข้อมูล {since} ถึง {until} <Sparkles className="ml-1 inline h-3 w-3 text-violet-300" /> อัปเดตสดจากบัญชีโฆษณา</p>}
+        {since && <p className="mt-1 text-sm text-muted-foreground">ข้อมูล {since} ถึง {until} <Sparkles className="ml-1 inline h-3 w-3 text-violet-300" /> {cachedAt ? `ตัวเลข ณ ${new Date(cachedAt).toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit" })} น. (จำไว้ 15 นาที กดรีเฟรชเพื่อดึงใหม่)` : "อัปเดตจากบัญชีโฆษณา"}</p>}
       </div>
       {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
     </div>

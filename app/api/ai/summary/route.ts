@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { handler, ok } from "@/lib/api";
 import { requireAccount } from "@/lib/accounts";
-import { loadAccountSnapshot } from "@/lib/meta/data";
+import { getSnapshot } from "@/lib/snapshot-cache";
 import { askJSON } from "@/lib/ai/claude";
 import { compactEntity } from "@/lib/meta/insights";
 import { buildBrief } from "@/lib/summary";
@@ -21,7 +21,7 @@ const Schema = z.object({
 export const POST = handler(async (req) => {
   const body = (await req.json().catch(() => ({}))) as { accountId?: string; days?: number };
   const { account, client, settings } = await requireAccount(body.accountId);
-  const snap = await loadAccountSnapshot(client, account.id, account.currency, Math.min(30, body.days || 7), { withBreakdowns: true });
+  const { snapshot: snap } = await getSnapshot(account, client, Math.min(30, body.days || 7));
   const brief = buildBrief(snap, { cpa: settings.targetCpa, roas: settings.targetRoas, minSpend: settings.minSpendToJudge });
   const result = await askJSON({
     schema: Schema,
