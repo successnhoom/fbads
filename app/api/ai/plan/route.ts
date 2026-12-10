@@ -3,8 +3,8 @@ import { requireAccount } from "@/lib/accounts";
 import { PlanBriefSchema, generateCampaignPlan } from "@/lib/ai/planner";
 import { prisma } from "@/lib/db";
 
-// AI ใช้เวลาคิด 1-3 นาที – ขยายเวลาทำงานของฟังก์ชันบน serverless
-export const maxDuration = 300;
+// เพดานของ Vercel แผน Hobby คือ 60 วินาที (เปิด Fluid Compute หรือแผน Pro แล้วค่อยเพิ่มได้)
+export const maxDuration = 60;
 
 export const GET = handler(async (req) => {
   const { account } = await requireAccount(new URL(req.url).searchParams.get("accountId"));

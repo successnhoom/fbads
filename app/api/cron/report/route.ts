@@ -2,7 +2,7 @@ import { fail, ok, requireCronAuth } from "@/lib/api";
 import { ensureSchema, prisma } from "@/lib/db";
 import { buildReport } from "@/lib/ai/build-report";
 
-export const maxDuration = 300;
+export const maxDuration = 60;
 
 /** สร้างรายงานอัตโนมัติ: ?type=daily (ทุกเช้า) หรือ ?type=weekly (ทุกวันจันทร์) */
 export async function GET(req: Request) {
