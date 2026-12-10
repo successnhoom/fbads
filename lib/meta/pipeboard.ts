@@ -12,6 +12,7 @@
  * - การสร้างโฆษณาต้องมีรูปภาพ (URL หรือ hash)
  */
 import { MetaApiError, MetaClient, pickRegulation, toMinor } from "./client";
+import { normalizeTargeting } from "./types";
 import type { AdRegulation, PagePost, MetaAd, MetaAdAccount, MetaAdSet, MetaCampaign, MetaInsightRow, ReachEstimate, TargetingInterest, TargetingSpec } from "./types";
 
 export const PIPEBOARD_PREFIX = "pipeboard:";
@@ -363,7 +364,7 @@ export class PipeboardMetaClient extends MetaClient {
       bid_strategy: "LOWEST_COST_WITHOUT_CAP", // ไม่ระบุแล้ว Pipeboard ตอบว่าต้องใส่ bid amount
       status: p.status || "PAUSED",
       daily_budget: p.dailyBudget ? toMinor(p.dailyBudget, p.currency) : undefined,
-      targeting: p.targeting,
+      targeting: normalizeTargeting(p.targeting),
       promoted_object: p.promotedObject,
       destination_type: p.destinationType,
       start_time: p.startTime,

@@ -194,3 +194,13 @@ export interface AdRegulation {
   categories: string[];
   identities: Record<string, string>;
 }
+
+/**
+ * Meta ไม่รับ ad set ที่เปิด Advantage+ audience แล้วจำกัดอายุสูงสุดต่ำกว่า 65 (subcode 1870189)
+ * หรืออายุต่ำสุดสูงกว่า 25 (subcode 1870188) – ถ้าแผนจำกัดอายุแบบนั้น ให้ปิด Advantage+ เพื่อคงช่วงอายุที่ตั้งใจ
+ */
+export function normalizeTargeting<T extends { age_min?: number; age_max?: number; targeting_automation?: { advantage_audience: 0 | 1 } }>(t: T): T {
+  if (t.targeting_automation?.advantage_audience !== 1) return t;
+  const narrowed = (t.age_max !== undefined && t.age_max < 65) || (t.age_min !== undefined && t.age_min > 25);
+  return narrowed ? { ...t, targeting_automation: { ...t.targeting_automation, advantage_audience: 0 } } : t;
+}

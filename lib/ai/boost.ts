@@ -191,29 +191,37 @@ export async function launchBoost(
   // Meta บังคับแนบตัวตนผู้ลงโฆษณาในบางบัญชี: ใช้ค่าเดียวกับ ad set ล่าสุดของบัญชี
   const regulation = await client.latestRegulation(p.accountId).catch(() => undefined);
   const campaign = await client.createCampaign(p.accountId, { name: plan.campaignName, objective: st.objective, currency: p.currency, status: p.status });
-  const adset = await client.createAdSet(p.accountId, {
-    name: `${plan.campaignName} - กลุ่มเป้าหมาย`,
-    campaignId: campaign.id,
-    dailyBudget: req.dailyBudget,
-    currency: p.currency,
-    optimizationGoal: st.goal,
-    targeting: plan.targeting as unknown as TargetingSpec,
-    promotedObject: st.needsPagePromo ? { page_id: req.pageId } : undefined,
-    destinationType: st.destination,
-    status: p.status,
-    endTime: end,
-    regulation,
-  });
-  const creative = await client.createPostCreative(p.accountId, {
-    name: `${plan.campaignName} - โพสต์`,
-    pageId: req.pageId,
-    objectStoryId: req.postId,
-    callToAction: st.cta,
-    link: p.plan.strategy === "traffic" ? req.linkUrl || undefined : undefined,
-    messenger: p.plan.strategy === "messages",
-  });
-  const ad = await client.createAd(p.accountId, { name: `${plan.campaignName} - โฆษณา`, adsetId: adset.id, creativeId: creative.id, status: p.status });
-  return { campaignId: campaign.id, adsetId: adset.id, creativeId: creative.id, adId: ad.id, status: p.status };
+  try {
+    const adset = await client.createAdSet(p.accountId, {
+      name: `${plan.campaignName} - กลุ่มเป้าหมาย`,
+      campaignId: campaign.id,
+      dailyBudget: req.dailyBudget,
+      currency: p.currency,
+      optimizationGoal: st.goal,
+      targeting: plan.targeting as unknown as TargetingSpec,
+      promotedObject: st.needsPagePromo ? { page_id: req.pageId } : undefined,
+      destinationType: st.destination,
+      status: p.status,
+      endTime: end,
+      regulation,
+    });
+    const creative = await client.createPostCreative(p.accountId, {
+      name: `${plan.campaignName} - โพสต์`,
+      pageId: req.pageId,
+      objectStoryId: req.postId,
+      callToAction: st.cta,
+      link: p.plan.strategy === "traffic" ? req.linkUrl || undefined : undefined,
+      messenger: p.plan.strategy === "messages",
+    });
+    const ad = await client.createAd(p.accountId, { name: `${plan.campaignName} - โฆษณา`, adsetId: adset.id, creativeId: creative.id, status: p.status });
+    return { campaignId: campaign.id, adsetId: adset.id, creativeId: creative.id, adId: ad.id, status: p.status };
+  } catch (e) {
+    // สร้างไม่ครบ: ลบแคมเปญเปล่าที่ค้างไว้ จะได้ไม่เหลือแคมเปญที่ไม่มีโฆษณาในบัญชี
+    const cleaned = await client.deleteEntity(campaign.id, "campaign").then(() => true, () => false);
+    const err = e as Error;
+    err.message = `สร้างโฆษณาไม่สำเร็จ ${cleaned ? "(ลบแคมเปญที่สร้างค้างไว้ให้แล้ว)" : `(มีแคมเปญเปล่าค้างอยู่ รหัส ${campaign.id} ลบเองได้ใน Ads Manager)`}: ${err.message}`;
+    throw err;
+  }
 }
 
 export type { PagePost };
