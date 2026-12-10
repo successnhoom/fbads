@@ -3,7 +3,7 @@
  * ใช้ดูหน้าเว็บ/ทดลองกดปุ่มได้โดยไม่ต้องมี token จริง – ข้อมูลรีเซ็ตเมื่อเซิร์ฟเวอร์รีสตาร์ท
  */
 import { MetaClient } from "./client";
-import type { MetaAd, MetaAdAccount, MetaAdSet, MetaCampaign, MetaInsightRow, ReachEstimate, TargetingInterest, TargetingSpec } from "./types";
+import type { PagePost, MetaAd, MetaAdAccount, MetaAdSet, MetaCampaign, MetaInsightRow, ReachEstimate, TargetingInterest, TargetingSpec } from "./types";
 
 export const DEMO_ACCOUNT_ID = "act_demo";
 
@@ -165,6 +165,17 @@ export class DemoMetaClient extends MetaClient {
     state.ads.push({ id, name: p.name, adset_id: p.adsetId, campaign_id: adset?.campaign_id || "", status: p.status || "PAUSED", effective_status: p.status || "PAUSED" });
     return { id };
   }
+  override async pagePosts(pageId: string): Promise<PagePost[]> {
+    const day = (n: number) => new Date(Date.now() - n * 86400000).toISOString();
+    return [
+      { id: `${pageId}_1001`, pageId, pageName: "เพจสาธิต", message: "🔥 โปร 12.12 เซรั่มวิตามินซี ซื้อ 1 แถม 1 ส่งฟรีทั่วไทย ทักแชทสั่งได้เลย", createdTime: day(1), type: "photo", likes: 312, comments: 48, shares: 21 },
+      { id: `${pageId}_1002`, pageId, pageName: "เพจสาธิต", message: "รีวิวจากลูกค้าจริง ใช้ 14 วันผิวดูกระจ่างขึ้น ดูคลิปเต็มได้เลย", createdTime: day(3), type: "video", likes: 890, comments: 132, shares: 64 },
+      { id: `${pageId}_1003`, pageId, pageName: "เพจสาธิต", message: "5 วิธีดูแลผิวหน้าหนาว ที่หลายคนมองข้าม", createdTime: day(6), type: "photo", likes: 127, comments: 9, shares: 15 },
+      { id: `${pageId}_1004`, pageId, pageName: "เพจสาธิต", message: "เปิดสาขาใหม่ที่เชียงใหม่ แวะมาได้ทุกวัน 10.00-20.00 น.", createdTime: day(10), type: "photo", likes: 76, comments: 12, shares: 5 },
+    ];
+  }
+  override async latestRegulation() { return undefined; }
+  override async createPostCreative() { return { id: `cr_demo_${++seq}` }; }
   override async createLookalike() { return { id: `la_demo_${++seq}` }; }
 }
 

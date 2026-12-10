@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { clientFor, ensureSettings } from "@/lib/accounts";
+import { invalidateSnapshots } from "@/lib/snapshot-cache";
 import { loadAccountSnapshot } from "@/lib/meta/data";
 import { optimizeAdsets } from "@/lib/ai/optimizer";
 import { BUDGET_COOLDOWN_DAYS, settingsFromDb, type ProposedAction } from "./rules";
@@ -85,6 +86,7 @@ export async function runOptimization(account: AdAccount, opts: { force?: boolea
     });
   }
 
+  if (applied) await invalidateSnapshots(account.id);
   const summary: RunSummary = { runId, accountId: account.id, mode: settings.mode, assessment: result.assessment, proposed: actionable.length, applied, pending, failed, actions: result.actions, watchlist: result.watchlist, creativeNotes: result.creativeNotes };
   if (settings.notifyWebhookUrl) await notify(settings.notifyWebhookUrl, account.name, summary).catch(() => undefined);
   return summary;
@@ -114,6 +116,7 @@ export async function approveAction(id: string) {
   const after = log.afterJson ? (JSON.parse(log.afterJson) as { dailyBudget?: number }) : {};
   try {
     await applyAction(clientFor(log.account), log.account.currency, { entityId: log.entityId, actionType: log.actionType, newBudget: after.dailyBudget, entityType: log.entityType });
+    await invalidateSnapshots(log.accountId);
     return prisma.actionLog.update({ where: { id }, data: { status: "applied", appliedAt: new Date() } });
   } catch (e) {
     return prisma.actionLog.update({ where: { id }, data: { status: "failed", error: (e as Error).message } });

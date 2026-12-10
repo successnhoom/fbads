@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { usePathname } from "next/navigation";
-import { Bot, FileText, LayoutDashboard, LogOut, Megaphone, Menu, PenLine, Settings, Sparkles, Users, X } from "lucide-react";
+import { Bot, FileText, Rocket, LayoutDashboard, LogOut, Megaphone, Menu, PenLine, Settings, Sparkles, Users, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { AccountSwitcher } from "./account-switcher";
 import { useSetup } from "./setup-status";
@@ -10,6 +10,7 @@ import { useSetup } from "./setup-status";
 const nav = [
   { href: "/", label: "แดชบอร์ด AI", icon: LayoutDashboard },
   { href: "/campaigns", label: "แคมเปญ", icon: Megaphone },
+  { href: "/boost", label: "ยิงแอดจากโพสต์", icon: Rocket },
   { href: "/planner", label: "AI วางแผนแคมเปญ", icon: Sparkles },
   { href: "/audiences", label: "AI หากลุ่มเป้าหมาย", icon: Users },
   { href: "/creatives", label: "AI เขียนแอด", icon: PenLine },

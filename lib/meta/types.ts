@@ -167,3 +167,30 @@ export interface ReachEstimate {
   users_upper_bound?: number;
   estimate_ready?: boolean;
 }
+
+/** โพสต์ของเพจที่นำมายิงแอดได้ */
+export interface PagePost {
+  id: string; // PAGEID_POSTID (ใช้เป็น object_story_id)
+  pageId: string;
+  pageName?: string;
+  message: string;
+  createdTime?: string;
+  permalink?: string;
+  picture?: string;
+  type?: string; // photo | video | link | status ...
+  likes: number;
+  comments: number;
+  shares: number;
+  reach?: number;
+}
+
+/** อายุต่ำสุดที่ Meta ยอมให้กำหนดเป้าหมาย: ไทยต้อง 20 ปีขึ้นไป (error_subcode 1870249) ที่อื่น 18 */
+export function minTargetAge(countries: string[] = []) {
+  return countries.map((c) => c.toUpperCase()).includes("TH") ? 20 : 18;
+}
+
+/** ตัวตนผู้ลงโฆษณาที่ยืนยันแล้ว ซึ่ง Meta บังคับแนบกับ ad set ในบางบัญชี/ประเทศ (เช่น ไทย) */
+export interface AdRegulation {
+  categories: string[];
+  identities: Record<string, string>;
+}
