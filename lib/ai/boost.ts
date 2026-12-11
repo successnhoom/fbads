@@ -8,13 +8,34 @@ import { askJSON } from "./claude";
 import type { MetaClient } from "@/lib/meta/client";
 import { minTargetAge, type PagePost, type TargetingSpec } from "@/lib/meta/types";
 
+type Strategy = {
+  label: string;
+  /** คำอธิบายสั้น ๆ ว่า Meta จะหาคนแบบไหนให้ */
+  desc: string;
+  group: "การรับรู้" | "การมีส่วนร่วม" | "เข้าเว็บไซต์";
+  objective: string;
+  goal: string;
+  destination?: string;
+  cta?: string;
+  needsPagePromo: boolean;
+  /** สิ่งที่ต้องมีก่อนจึงเลือกได้ */
+  needs?: "link" | "video" | "pixel";
+  /** เหตุการณ์ของพิกเซลที่ใช้วัดผล (เฉพาะแบบที่ต้องมีพิกเซล) */
+  pixelEvent?: string;
+};
+
 export const STRATEGIES = {
-  messages: { label: "ให้คนทักแชท", objective: "OUTCOME_ENGAGEMENT", goal: "CONVERSATIONS", destination: "MESSENGER", cta: "MESSAGE_PAGE", needsPagePromo: true },
-  engagement: { label: "ให้คนกดไลก์ คอมเมนต์ แชร์", objective: "OUTCOME_ENGAGEMENT", goal: "POST_ENGAGEMENT", destination: "ON_POST", cta: undefined, needsPagePromo: true },
-  reach: { label: "ให้คนเห็นมากที่สุด", objective: "OUTCOME_AWARENESS", goal: "REACH", destination: undefined, cta: undefined, needsPagePromo: true },
-  video_views: { label: "ให้คนดูวิดีโอ", objective: "OUTCOME_ENGAGEMENT", goal: "THRUPLAY", destination: "ON_VIDEO", cta: undefined, needsPagePromo: true },
-  traffic: { label: "ให้คนคลิกไปเว็บไซต์", objective: "OUTCOME_TRAFFIC", goal: "LINK_CLICKS", destination: undefined, cta: "LEARN_MORE", needsPagePromo: false },
-} as const;
+  reach: { label: "ให้คนเห็นมากที่สุด (การเข้าถึง)", desc: "แสดงให้คนไม่ซ้ำกันเห็นมากที่สุดในงบที่มี เหมาะกับประกาศ เปิดร้าน", group: "การรับรู้", objective: "OUTCOME_AWARENESS", goal: "REACH", needsPagePromo: true },
+  impressions: { label: "ให้เห็นบ่อยที่สุด (จำนวนครั้งที่แสดง)", desc: "แสดงโฆษณาให้ได้จำนวนครั้งมากที่สุด คนเดิมอาจเห็นซ้ำหลายรอบ", group: "การรับรู้", objective: "OUTCOME_AWARENESS", goal: "IMPRESSIONS", needsPagePromo: true },
+  ad_recall: { label: "ให้คนจำโฆษณาได้ (การจดจำแบรนด์)", desc: "หาคนที่มีแนวโน้มจำโฆษณานี้ได้ เหมาะกับสร้างแบรนด์", group: "การรับรู้", objective: "OUTCOME_AWARENESS", goal: "AD_RECALL_LIFT", needsPagePromo: true },
+  engagement: { label: "ให้คนกดไลก์ คอมเมนต์ แชร์ (การมีส่วนร่วม)", desc: "หาคนที่ชอบกดไลก์ คอมเมนต์ แชร์โพสต์ ช่วยให้โพสต์ดูน่าเชื่อถือ", group: "การมีส่วนร่วม", objective: "OUTCOME_ENGAGEMENT", goal: "POST_ENGAGEMENT", destination: "ON_POST", needsPagePromo: true },
+  messages: { label: "ให้คนทักแชท (ข้อความ)", desc: "หาคนที่มีแนวโน้มกดทักแชท Messenger เหมาะกับร้านที่ปิดการขายในแชท", group: "การมีส่วนร่วม", objective: "OUTCOME_ENGAGEMENT", goal: "CONVERSATIONS", destination: "MESSENGER", cta: "MESSAGE_PAGE", needsPagePromo: true },
+  video_views: { label: "ให้คนดูวิดีโอ (ยอดวิว)", desc: "หาคนที่ดูวิดีโอจนจบหรืออย่างน้อย 15 วินาที ใช้ได้กับโพสต์วิดีโอเท่านั้น", group: "การมีส่วนร่วม", objective: "OUTCOME_ENGAGEMENT", goal: "THRUPLAY", destination: "ON_VIDEO", needsPagePromo: true, needs: "video" },
+  page_likes: { label: "ให้คนกดถูกใจเพจ (ผู้ติดตามเพจ)", desc: "หาคนที่มีแนวโน้มกดถูกใจเพจ เพิ่มผู้ติดตาม", group: "การมีส่วนร่วม", objective: "OUTCOME_ENGAGEMENT", goal: "PAGE_LIKES", destination: "ON_PAGE", cta: "LIKE_PAGE", needsPagePromo: true },
+  traffic: { label: "ให้คนคลิกลิงก์ (คลิกไปเว็บไซต์)", desc: "หาคนที่ชอบกดลิงก์ ได้จำนวนคลิกมากที่สุด ต้องใส่ลิงก์เว็บไซต์", group: "เข้าเว็บไซต์", objective: "OUTCOME_TRAFFIC", goal: "LINK_CLICKS", cta: "LEARN_MORE", needsPagePromo: false, needs: "link" },
+  landing_page_views: { label: "ให้คนเข้าถึงหน้าเว็บจริง (ดูหน้าเว็บ)", desc: "หาคนที่กดแล้วรอจนหน้าเว็บโหลดเสร็จ คลิกน้อยกว่าแต่คุณภาพดีกว่า ต้องใส่ลิงก์เว็บไซต์", group: "เข้าเว็บไซต์", objective: "OUTCOME_TRAFFIC", goal: "LANDING_PAGE_VIEWS", cta: "LEARN_MORE", needsPagePromo: false, needs: "link" },
+  pixel_lead: { label: "ให้คนกดปุ่มในหน้าคั่น (วัดด้วยพิกเซล)", desc: "หาคนที่มีแนวโน้มกดปุ่มไปร้านค้าในหน้าคั่นของเรา ต้องใส่ลิงก์หน้าคั่นและเลือกพิกเซล", group: "เข้าเว็บไซต์", objective: "OUTCOME_LEADS", goal: "OFFSITE_CONVERSIONS", destination: "WEBSITE", cta: "LEARN_MORE", needsPagePromo: false, needs: "pixel", pixelEvent: "LEAD" },
+} as const satisfies Record<string, Strategy>;
 export type StrategyKey = keyof typeof STRATEGIES;
 const STRATEGY_KEYS = Object.keys(STRATEGIES) as [StrategyKey, ...StrategyKey[]];
 
@@ -28,7 +49,10 @@ export const BoostRequestSchema = z.object({
   organicNote: z.string().max(300).optional(),
   dailyBudget: z.number().positive(),
   days: z.number().int().min(1).max(90).default(7),
-  goal: z.string().min(2),
+  goal: z.string().max(1000).default(""),
+  /** จุดประสงค์ที่ผู้ใช้เลือกเอง – "auto" = ให้ AI เลือกจากเป้าหมายที่พิมพ์ */
+  strategy: z.enum(["auto", ...STRATEGY_KEYS]).default("auto"),
+  pixelId: z.string().regex(/^\d{5,20}$/).optional().or(z.literal("")),
   countries: z.array(z.string()).default(["TH"]),
   linkUrl: z.string().url().optional().or(z.literal("")),
 });
@@ -73,21 +97,36 @@ export function guessStrategy(goal: string, hasLink: boolean, postType?: string)
   return "engagement";
 }
 
+/** เหตุผลที่ใช้วิธียิงนี้ไม่ได้กับคำขอนี้ (undefined = ใช้ได้) */
+export function strategyBlocker(key: StrategyKey, req: Pick<BoostRequest, "linkUrl" | "postType" | "pixelId">): string | undefined {
+  const st: Strategy = STRATEGIES[key];
+  if ((st.needs === "link" || st.needs === "pixel") && !req.linkUrl) return "ต้องใส่ลิงก์เว็บไซต์ก่อน";
+  if (st.needs === "pixel" && !req.pixelId) return "ต้องเลือกพิกเซลก่อน";
+  if (st.needs === "video" && !(req.postType || "").toLowerCase().includes("video")) return "ใช้ได้กับโพสต์วิดีโอเท่านั้น";
+  return undefined;
+}
+
 function sanitize(plan: { strategy: StrategyKey; warnings: string[] }, req: BoostRequest) {
-  // บังคับความเป็นไปได้: traffic ต้องมีลิงก์, video_views ต้องเป็นโพสต์วิดีโอ
-  if (plan.strategy === "traffic" && !req.linkUrl) {
-    plan.strategy = "engagement";
-    plan.warnings.push("ไม่ได้ใส่ลิงก์เว็บไซต์ จึงเปลี่ยนเป็นยิงให้คนมีส่วนร่วมกับโพสต์แทน");
-  }
-  if (plan.strategy === "video_views" && !(req.postType || "").toLowerCase().includes("video")) {
-    plan.strategy = "engagement";
-    plan.warnings.push("โพสต์นี้ไม่ใช่วิดีโอ จึงเปลี่ยนเป็นยิงให้คนมีส่วนร่วมกับโพสต์แทน");
-  }
+  // วิธีที่ AI เลือกต้องทำได้จริงกับโพสต์นี้ ถ้าไม่ได้ให้ถอยมาแบบที่ใกล้ที่สุด
+  const blocker = strategyBlocker(plan.strategy, req);
+  if (!blocker) return;
+  const fallback: StrategyKey = plan.strategy === "pixel_lead" && req.linkUrl ? "traffic" : "engagement";
+  plan.warnings.push(`เลือก "${STRATEGIES[plan.strategy].label}" ไม่ได้ (${blocker}) จึงเปลี่ยนเป็น "${STRATEGIES[fallback].label}" แทน`);
+  plan.strategy = fallback;
 }
 
 export async function planBoost(client: MetaClient, req: BoostRequest, ctx: { currency: string; minDailyBudget: number; useAI?: boolean }): Promise<BoostPlan> {
   const warnings: string[] = [];
   if (req.dailyBudget < ctx.minDailyBudget) warnings.push(`งบต่อวันต่ำกว่าขั้นต่ำโดยประมาณของ Meta (${ctx.minDailyBudget} ${ctx.currency}) อาจสร้างไม่ผ่าน`);
+
+  // ผู้ใช้เลือกจุดประสงค์เอง: ต้องทำได้จริง ไม่เปลี่ยนให้เงียบ ๆ
+  const chosen = req.strategy !== "auto" ? req.strategy : null;
+  if (chosen) {
+    const blocker = strategyBlocker(chosen, req);
+    if (blocker) throw new Error(`จุดประสงค์ "${STRATEGIES[chosen].label}" ยังใช้ไม่ได้: ${blocker}`);
+  } else if (req.goal.trim().length < 2) {
+    throw new Error("เลือกจุดประสงค์ หรือพิมพ์สิ่งที่อยากได้ให้ AI เลือกให้");
+  }
 
   let ai: AiBoostPlan | null = null;
   if (ctx.useAI !== false && process.env.ANTHROPIC_API_KEY) {
@@ -98,7 +137,8 @@ export async function planBoost(client: MetaClient, req: BoostRequest, ctx: { cu
         maxTokens: 4000,
         user: `ผู้ใช้ต้องการยิงแอด Facebook จากโพสต์ที่มีอยู่แล้วของเพจ เลือกวิธียิงและกลุ่มเป้าหมายให้เหมาะที่สุด
 
-เป้าหมายที่ผู้ใช้พิมพ์: "${req.goal}"
+${chosen ? `ผู้ใช้เลือกวิธียิงเองแล้ว: ${chosen} (${STRATEGIES[chosen].label}) ให้ตอบ strategy เป็นค่านี้ แล้วเลือกกลุ่มเป้าหมายให้เหมาะกับวิธีนี้\n` : ""}เป้าหมายที่ผู้ใช้พิมพ์: "${req.goal || "(ไม่ได้พิมพ์)"}"
+พิกเซล: ${req.pixelId ? "มี" : "ไม่มี"}
 งบ: ${req.dailyBudget} ${ctx.currency}/วัน เป็นเวลา ${req.days} วัน (รวม ${req.dailyBudget * req.days})
 ประเทศ: ${req.countries.join(", ")}
 ลิงก์เว็บไซต์: ${req.linkUrl || "ไม่มี"}
@@ -109,11 +149,7 @@ export async function planBoost(client: MetaClient, req: BoostRequest, ctx: { cu
 """${req.postMessage.slice(0, 1500)}"""
 
 วิธียิงที่เลือกได้ (strategy):
-- messages: คนกดแล้วทักแชท Messenger เหมาะกับร้านที่ปิดการขายในแชท
-- engagement: เพิ่มไลก์ คอมเมนต์ แชร์ สร้างความน่าเชื่อถือให้โพสต์
-- reach: ให้คนเห็นมากที่สุดในราคาถูก เหมาะกับประกาศ เปิดร้าน สร้างการรับรู้
-- video_views: ให้คนดูวิดีโอ (เลือกได้เฉพาะโพสต์วิดีโอ)
-- traffic: ให้คนคลิกไปเว็บไซต์ (เลือกได้เฉพาะเมื่อมีลิงก์เว็บไซต์)
+${STRATEGY_KEYS.map((k) => `- ${k}: ${STRATEGIES[k].desc}`).join("\n")}
 
 หลักคิด:
 - ถ้าเป้าหมายคือยอดขายและไม่มีเว็บ ร้านไทยส่วนใหญ่ปิดการขายในแชท ให้เลือก messages
@@ -129,10 +165,10 @@ export async function planBoost(client: MetaClient, req: BoostRequest, ctx: { cu
   }
 
   const plan = {
-    strategy: ai?.strategy ?? guessStrategy(req.goal, !!req.linkUrl, req.postType),
+    strategy: chosen ?? ai?.strategy ?? guessStrategy(req.goal, !!req.linkUrl, req.postType),
     warnings: [...warnings, ...(ai?.warnings ?? [])],
   };
-  sanitize(plan, req);
+  if (!chosen) sanitize(plan, req);
 
   // แปลงคำค้น interest เป็นของจริงใน Meta
   const interests: Array<{ id: string; name: string }> = [];
@@ -161,7 +197,7 @@ export async function planBoost(client: MetaClient, req: BoostRequest, ctx: { cu
 
   return {
     strategy: plan.strategy,
-    why: ai?.why ?? `เลือกจากคำในเป้าหมายของคุณ: ${STRATEGIES[plan.strategy].label} (ยังไม่ได้ใช้ AI เพราะไม่ได้ตั้งค่า key หรือ AI ตอบไม่ทัน)`,
+    why: (chosen && ai?.strategy !== chosen ? `คุณเลือกจุดประสงค์นี้เอง: ${STRATEGIES[chosen].desc}` : ai?.why) ?? `เลือกจากคำในเป้าหมายของคุณ: ${STRATEGIES[plan.strategy].label} (ยังไม่ได้ใช้ AI เพราะไม่ได้ตั้งค่า key หรือ AI ตอบไม่ทัน)`,
     audienceSummary: ai?.audience_summary ?? `คนในประเทศ ${req.countries.join(", ")} อายุ ${floor}-65 ทุกเพศ ให้ระบบของ Meta หาคนที่เหมาะเอง`,
     expectation: ai?.expectation ?? "ช่วง 3-7 วันแรกระบบยังเรียนรู้ ตัวเลขจะแกว่ง ควรรอให้ครบก่อนตัดสิน",
     warnings: plan.warnings,
@@ -185,8 +221,10 @@ export async function launchBoost(
   client: MetaClient,
   p: { accountId: string; currency: string; req: BoostRequest; plan: BoostPlan; status: "ACTIVE" | "PAUSED" },
 ): Promise<BoostLaunchResult> {
-  const st = STRATEGIES[p.plan.strategy];
+  const st: Strategy = STRATEGIES[p.plan.strategy];
   const { req, plan } = p;
+  const blocker = strategyBlocker(p.plan.strategy, req);
+  if (blocker) throw new Error(`จุดประสงค์ "${st.label}" ยังใช้ไม่ได้: ${blocker}`);
   const end = new Date(Date.now() + req.days * 86400000).toISOString();
   // Meta บังคับแนบตัวตนผู้ลงโฆษณาในบางบัญชี: ใช้ค่าเดียวกับ ad set ล่าสุดของบัญชี
   const regulation = await client.latestRegulation(p.accountId).catch(() => undefined);
@@ -199,7 +237,7 @@ export async function launchBoost(
       currency: p.currency,
       optimizationGoal: st.goal,
       targeting: plan.targeting as unknown as TargetingSpec,
-      promotedObject: st.needsPagePromo ? { page_id: req.pageId } : undefined,
+      promotedObject: st.pixelEvent ? { pixel_id: req.pixelId, custom_event_type: st.pixelEvent } : st.needsPagePromo ? { page_id: req.pageId } : undefined,
       destinationType: st.destination,
       status: p.status,
       endTime: end,
@@ -210,7 +248,7 @@ export async function launchBoost(
       pageId: req.pageId,
       objectStoryId: req.postId,
       callToAction: st.cta,
-      link: p.plan.strategy === "traffic" ? req.linkUrl || undefined : undefined,
+      link: st.needs === "link" || st.needs === "pixel" ? req.linkUrl || undefined : undefined,
       messenger: p.plan.strategy === "messages",
     });
     const ad = await client.createAd(p.accountId, { name: `${plan.campaignName} - โฆษณา`, adsetId: adset.id, creativeId: creative.id, status: p.status });

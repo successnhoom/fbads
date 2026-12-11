@@ -4,7 +4,7 @@ import { guessStrategy, launchBoost, planBoost, STRATEGIES, type BoostRequest } 
 import { DemoMetaClient } from "../lib/meta/demo";
 import { MetaClient } from "../lib/meta/client";
 
-const base: BoostRequest = { postId: "p_1", pageId: "p", postMessage: "โปรเครื่องครัว", postType: "photo", dailyBudget: 100, days: 7, goal: "", countries: ["TH"], linkUrl: "" };
+const base: BoostRequest = { strategy: "auto", postId: "p_1", pageId: "p", postMessage: "โปรเครื่องครัว", postType: "photo", dailyBudget: 100, days: 7, goal: "", countries: ["TH"], linkUrl: "" };
 
 test("เดาวิธียิงจากเป้าหมายที่พิมพ์ (ทางสำรองเมื่อไม่มี AI)", () => {
   assert.equal(guessStrategy("อยากให้คนทักแชทมาสั่งซื้อ", false), "messages");
@@ -75,4 +75,20 @@ test("ปิด Advantage+ เมื่อจำกัดอายุเกิ�
   assert.equal(normalizeTargeting({ age_min: 20, age_max: 45, targeting_automation: adv }).targeting_automation.advantage_audience, 0);
   assert.equal(normalizeTargeting({ age_min: 30, age_max: 65, targeting_automation: adv }).targeting_automation.advantage_audience, 0);
   assert.equal(normalizeTargeting<{ age_min: number; age_max: number; targeting_automation?: { advantage_audience: 0 | 1 } }>({ age_min: 30, age_max: 40 }).targeting_automation, undefined);
+});
+
+test("ผู้ใช้เลือกจุดประสงค์เองได้ และระบบไม่เปลี่ยนให้เงียบ ๆ", async () => {
+  const { strategyBlocker } = await import("../lib/ai/boost");
+  const client = new DemoMetaClient();
+  const base = { postId: "1_2", pageId: "1", postMessage: "x", dailyBudget: 100, days: 7, goal: "", countries: ["TH"], strategy: "auto", linkUrl: "" } as unknown as BoostRequest;
+  const reach = await planBoost(client, { ...base, strategy: "reach" }, { currency: "THB", minDailyBudget: 40, useAI: false });
+  assert.equal(reach.strategy, "reach");
+  const likes = await planBoost(client, { ...base, strategy: "page_likes", goal: "อยากให้คนทักแชท" }, { currency: "THB", minDailyBudget: 40, useAI: false });
+  assert.equal(likes.strategy, "page_likes");
+  await assert.rejects(planBoost(client, { ...base, strategy: "traffic" }, { currency: "THB", minDailyBudget: 40, useAI: false }), /ลิงก์/);
+  await assert.rejects(planBoost(client, { ...base, strategy: "video_views", postType: "photo" }, { currency: "THB", minDailyBudget: 40, useAI: false }), /วิดีโอ/);
+  await assert.rejects(planBoost(client, { ...base, strategy: "pixel_lead", linkUrl: "https://a.co/x" }, { currency: "THB", minDailyBudget: 40, useAI: false }), /พิกเซล/);
+  await assert.rejects(planBoost(client, base, { currency: "THB", minDailyBudget: 40, useAI: false }), /เลือกจุดประสงค์/);
+  assert.equal(strategyBlocker("pixel_lead", { linkUrl: "https://a.co/x", pixelId: "1559826026041394" }), undefined);
+  for (const k of Object.keys(STRATEGIES) as Array<keyof typeof STRATEGIES>) assert.ok(STRATEGIES[k].objective.startsWith("OUTCOME_") && STRATEGIES[k].desc.length > 10, k);
 });
