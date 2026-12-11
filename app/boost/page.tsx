@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Empty, ErrorBox, Loading, PageHeader } from "@/components/ui/misc";
 import { api, useFetch, type AccountInfo } from "@/lib/client";
 import { cn, fmtMoney } from "@/lib/utils";
-import { STRATEGIES, type BoostLaunchResult, type BoostPlan, type BoostRequest } from "@/lib/ai/boost";
+import { STRATEGIES, type BoostLaunchResult, type BoostPlan, type BoostRequest, type StrategyKey } from "@/lib/ai/boost";
 import type { PagePost } from "@/lib/meta/types";
 import { rankPosts } from "@/lib/boost-score";
 
@@ -17,13 +17,13 @@ const GOAL_EXAMPLES = ["อยากให้คนทักแชทมาส�
 export default function BoostPage() {
   const { data: accounts } = useFetch<AccountInfo[]>("/api/accounts");
   const active = accounts?.find((a) => a.isActive) || accounts?.[0];
-  const { data: meta } = useFetch<{ pages: Array<{ id: string; name: string }> }>(active ? `/api/accounts/meta?accountId=${active.id}` : null, [active?.id]);
+  const { data: meta } = useFetch<{ pages: Array<{ id: string; name: string }>; pixels?: Array<{ id: string; name: string }> }>(active ? `/api/accounts/meta?accountId=${active.id}` : null, [active?.id]);
   const [pageId, setPageId] = useState("");
   useEffect(() => { if (!pageId) setPageId(active?.pageId || meta?.pages?.[0]?.id || ""); }, [active?.pageId, meta, pageId]);
   const { data: postData, error: postErr, loading: postLoading } = useFetch<{ posts: PagePost[] }>(pageId ? `/api/boost/posts?pageId=${pageId}` : null, [pageId]);
 
   const [post, setPost] = useState<PagePost | null>(null);
-  const [form, setForm] = useState({ dailyBudget: "100", days: "7", goal: "", linkUrl: "" });
+  const [form, setForm] = useState({ dailyBudget: "100", days: "7", goal: "", linkUrl: "", strategy: "auto" as "auto" | StrategyKey, pixelId: "" });
   const [planning, setPlanning] = useState(false);
   const [launching, setLaunching] = useState(false);
   const [result, setResult] = useState<{ plan: BoostPlan; request: BoostRequest } | null>(null);
@@ -41,7 +41,7 @@ export default function BoostPage() {
           postId: post.id, pageId: post.pageId, postMessage: post.message, postType: post.type,
           engagement: { likes: post.likes, comments: post.comments, shares: post.shares },
           organicNote: ranked.find((x) => x.id === post.id)?.reason,
-          dailyBudget: Number(form.dailyBudget), days: Number(form.days), goal: form.goal, linkUrl: form.linkUrl,
+          dailyBudget: Number(form.dailyBudget), days: Number(form.days), goal: form.goal, linkUrl: form.linkUrl, strategy: form.strategy, pixelId: chosen?.needs === "pixel" ? pixelId : "",
         },
       });
       setResult(r);
@@ -63,13 +63,22 @@ export default function BoostPage() {
     } catch (e) { toast.error((e as Error).message); } finally { setLaunching(false); }
   };
 
+  const chosen = form.strategy === "auto" ? null : (STRATEGIES[form.strategy] as { label: string; desc: string; group: string; needs?: "link" | "video" | "pixel" });
+  const pixels = (meta?.pixels || []).filter((p) => /^\d{5,20}$/.test(p.id));
+  const pixelId = form.pixelId || pixels.find((p) => /shopee|affiliate/i.test(p.name))?.id || pixels[0]?.id || "";
+  const isVideo = (post?.type || "").toLowerCase().includes("video");
+  const missing = !chosen ? (form.goal.trim().length < 2 ? "พิมพ์สิ่งที่อยากได้ก่อน" : "")
+    : (chosen.needs === "link" || chosen.needs === "pixel") && !/^https:\/\/\S+\.\S+/.test(form.linkUrl.trim()) ? "ใส่ลิงก์เว็บไซต์ก่อน (ขึ้นต้นด้วย https://)"
+    : chosen.needs === "pixel" && !pixelId ? "ไม่พบพิกเซลในบัญชีนี้"
+    : chosen.needs === "video" && post && !isVideo ? "โพสต์นี้ไม่ใช่วิดีโอ เลือกจุดประสงค์อื่นหรือโพสต์วิดีโอ" : "";
+  const groups = Array.from(new Set(Object.values(STRATEGIES).map((x) => x.group)));
   const ranked = rankPosts(postData?.posts || []);
   const st = result ? STRATEGIES[result.plan.strategy] : null;
   const tg = result?.plan.targeting as { age_min?: number; age_max?: number; genders?: number[]; geo_locations?: { countries?: string[] } } | undefined;
 
   return (
     <div>
-      <PageHeader title="ยิงแอดจากโพสต์" description="เลือกโพสต์ ใส่งบ บอกเป้าหมายเป็นภาษาคน แล้ว AI จะเลือกวิธียิงและกลุ่มเป้าหมายให้">
+      <PageHeader title="ยิงแอดจากโพสต์" description="เลือกโพสต์ ใส่งบ เลือกจุดประสงค์เองหรือให้ AI เลือก แล้ว AI จะหากลุ่มเป้าหมายให้">
         {!!meta?.pages?.length && (
           <Select value={pageId} onChange={(e) => setPageId(e.target.value)} className="w-64">
             {meta.pages.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
@@ -109,22 +118,46 @@ export default function BoostPage() {
         {/* 2-3. งบ + เป้าหมาย + แผน */}
         <div className="space-y-4 lg:col-span-2">
           <div className="glass rounded-2xl p-5">
-            <h3 className="mb-3 font-semibold">2. งบและเป้าหมาย</h3>
+            <h3 className="mb-3 font-semibold">2. งบและจุดประสงค์</h3>
             <div className="space-y-3">
               <div className="grid grid-cols-2 gap-3">
                 <Field label={`งบต่อวัน (${cur})`}><Input type="number" min={40} value={form.dailyBudget} onChange={(e) => setForm({ ...form, dailyBudget: e.target.value })} /></Field>
                 <Field label="จำนวนวัน"><Input type="number" min={1} max={90} value={form.days} onChange={(e) => setForm({ ...form, days: e.target.value })} /></Field>
               </div>
               <p className="text-xs text-muted-foreground">รวมสูงสุดประมาณ {fmtMoney((Number(form.dailyBudget) || 0) * (Number(form.days) || 0), cur)}</p>
-              <Field label="อยากได้อะไรจากการยิงครั้งนี้">
+              <Field label="จุดประสงค์ของโฆษณา" hint={chosen ? chosen.desc : "AI จะเลือกจุดประสงค์ที่เหมาะที่สุดจากสิ่งที่คุณพิมพ์ด้านล่าง"}>
+                <Select value={form.strategy} onChange={(e) => { setForm({ ...form, strategy: e.target.value as "auto" | StrategyKey }); setResult(null); setDone(null); }}>
+                  <option value="auto">✨ ให้ AI เลือกให้</option>
+                  {groups.map((g) => (
+                    <optgroup key={g} label={g}>
+                      {(Object.keys(STRATEGIES) as StrategyKey[]).filter((k) => STRATEGIES[k].group === g).map((k) => <option key={k} value={k}>{STRATEGIES[k].label}</option>)}
+                    </optgroup>
+                  ))}
+                </Select>
+              </Field>
+              <Field label={chosen ? "บอก AI เพิ่มเติม (ไม่บังคับ)" : "อยากได้อะไรจากการยิงครั้งนี้"} hint={chosen ? "เช่น ลูกค้าเป็นใคร ขายอะไร AI จะใช้เลือกกลุ่มเป้าหมาย" : undefined}>
                 <Textarea value={form.goal} onChange={(e) => setForm({ ...form, goal: e.target.value })} placeholder="พิมพ์เป็นภาษาคนได้เลย เช่น อยากให้คนทักแชทมาสั่งซื้อ" />
               </Field>
-              <div className="flex flex-wrap gap-1">
-                {GOAL_EXAMPLES.map((g) => <button key={g} onClick={() => setForm({ ...form, goal: g })} className="rounded-full border border-white/10 px-2 py-1 text-xs text-muted-foreground hover:bg-white/10">{g}</button>)}
-              </div>
-              <Field label="ลิงก์เว็บไซต์ (ไม่บังคับ)" hint="ใส่เฉพาะถ้าอยากให้คนคลิกไปเว็บ"><Input value={form.linkUrl} onChange={(e) => setForm({ ...form, linkUrl: e.target.value })} placeholder="https://..." /></Field>
-              <Button className="w-full bg-gradient-to-r from-violet-600 to-fuchsia-600" disabled={planning || !post || form.goal.trim().length < 2 || !(Number(form.dailyBudget) > 0)} onClick={plan}>
-                <Sparkles /> {planning ? "AI กำลังคิด..." : post ? "ให้ AI วางแผนการยิง" : "เลือกโพสต์ทางซ้ายก่อน"}
+              {!chosen && (
+                <div className="flex flex-wrap gap-1">
+                  {GOAL_EXAMPLES.map((g) => <button key={g} onClick={() => setForm({ ...form, goal: g })} className="rounded-full border border-white/10 px-2 py-1 text-xs text-muted-foreground hover:bg-white/10">{g}</button>)}
+                </div>
+              )}
+              {(!chosen || chosen.needs === "link" || chosen.needs === "pixel") && (
+                <Field label={chosen ? "ลิงก์เว็บไซต์" : "ลิงก์เว็บไซต์ (ไม่บังคับ)"} hint={chosen?.needs === "pixel" ? "ใช้ลิงก์จากเมนู หน้าคั่น Shopee ที่ใส่พิกเซลตัวเดียวกัน" : chosen ? "ลิงก์ที่จะพาคนไปเมื่อกดโฆษณา" : "ใส่เฉพาะถ้าอยากให้คนคลิกไปเว็บ"}>
+                  <Input value={form.linkUrl} onChange={(e) => setForm({ ...form, linkUrl: e.target.value })} placeholder="https://..." />
+                </Field>
+              )}
+              {chosen?.needs === "pixel" && !!pixels.length && (
+                <Field label="พิกเซลที่ใช้วัดผล" hint="พิกเซลใหม่ที่ยังไม่มีข้อมูล ระบบของ Meta จะใช้เวลาเรียนรู้นานกว่าปกติ">
+                  <Select value={pixelId} onChange={(e) => setForm({ ...form, pixelId: e.target.value })}>
+                    {pixels.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.id})</option>)}
+                  </Select>
+                </Field>
+              )}
+              {post && missing && <p className="text-xs text-amber-300">{missing}</p>}
+              <Button className="w-full bg-gradient-to-r from-violet-600 to-fuchsia-600" disabled={planning || !post || !!missing || !(Number(form.dailyBudget) > 0)} onClick={plan}>
+                <Sparkles /> {planning ? "AI กำลังคิด..." : !post ? "เลือกโพสต์ทางซ้ายก่อน" : chosen ? "ให้ AI หากลุ่มเป้าหมาย" : "ให้ AI วางแผนการยิง"}
               </Button>
             </div>
           </div>
