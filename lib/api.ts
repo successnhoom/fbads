@@ -22,8 +22,18 @@ export function fail(e: unknown, status = 500) {
     if (e.code === 10 || e.code === 200) message += " – token ไม่มีสิทธิ์เข้าถึงเพจหรือบัญชีโฆษณานี้";
     status = e.status >= 400 && e.status < 600 ? e.status : 502;
   }
+  if (isSecurityHold(message)) {
+    const cleaned = /ลบแคมเปญที่สร้างค้างไว้ให้แล้ว/.test(message) ? " (ลบแคมเปญที่สร้างค้างไว้ให้แล้ว ไม่เสียเงิน)" : "";
+    message = `Meta ระงับการสร้างและแก้ไขโฆษณาจากระบบภายนอกของบัญชีนี้ชั่วคราวเพื่อความปลอดภัย${cleaned} โฆษณาเดิมยังวิ่งปกติ วิธีแก้: เปิด Ads Manager ในหน้าต่างไม่ระบุตัวตน ล็อกอินใหม่ กดแก้ไขชุดโฆษณาตัวใดก็ได้ แล้วมองหาปุ่ม "เริ่มการยืนยันตัวตน" (Start authentication) ทางขวา ถ้าไม่มีปุ่ม Meta มักปลดเองใน 2-5 วัน ระหว่างนี้สร้างโฆษณาใน Ads Manager โดยตรงได้ และอย่ากดสร้างซ้ำหลายครั้ง`;
+    status = 403;
+  }
   console.error("[api]", err);
   return NextResponse.json({ ok: false, error: message }, { status });
+}
+
+/** Meta ล็อกการเขียนของบัญชีไว้จนกว่าเจ้าของจะยืนยันตัวตน (ข้อความจาก Pipeboard) */
+export function isSecurityHold(message: string) {
+  return /security hold|Meta Account Authentication/i.test(message);
 }
 
 /** ครอบ handler ให้จับ error เป็น JSON เสมอ */
