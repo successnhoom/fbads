@@ -144,7 +144,7 @@ export class PipeboardMetaClient extends MetaClient {
       const eo = (typeof e === "object" && e ? e : {}) as { message?: string; code?: number; error_subcode?: number; error_user_msg?: string; details?: { error?: { message?: string; code?: number; error_subcode?: number; error_user_msg?: string } } };
       const meta = eo.details?.error || eo;
       const message = typeof e === "string" ? e : meta.message || eo.message || text || "ไม่ทราบสาเหตุ";
-      throw new MetaApiError(String(message).slice(0, 500), { status: 400, code: meta.code, subcode: meta.error_subcode, userMessage: meta.error_user_msg });
+      throw new MetaApiError(String(message).slice(0, 1500), { status: 400, code: meta.code, subcode: meta.error_subcode, userMessage: meta.error_user_msg });
     }
     if (opts.cacheable) cache.set(key, { at: Date.now(), value: data });
     return data as T;
