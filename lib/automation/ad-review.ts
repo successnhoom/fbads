@@ -4,6 +4,7 @@
  * ไม่หยุดตัวที่ยังทำงานได้โดยไม่มีตัวแทน, ความถี่สูง = ล้า
  */
 import type { EntityWithMetrics } from "@/lib/meta/types";
+import type { ProposedAction } from "./rules";
 
 export type AdVerdict = "winner" | "loser" | "fatigue" | "wait" | "ok";
 export interface AdReview {
@@ -18,6 +19,8 @@ export interface AdReview {
   results: number;
   cpa: number;
   ctr: number;
+  frequency: number;
+  impressions: number;
   resultType: string;
 }
 
@@ -42,7 +45,7 @@ export function reviewAds(ads: EntityWithMetrics[], opts: { minSpend: number; ta
       const m = a.metrics;
       const reach = m.resultType === "reach"; // การรับรู้: เทียบด้วย CTR แทนต้นทุนต่อผลลัพธ์
       const others = group.filter((x) => x.id !== a.id && x.metrics.spend > 0).length;
-      const base = { id: a.id, name: a.name, adsetId: a.adsetId, campaignName: a.campaignName, spend: m.spend, results: m.results, cpa: m.cpa, ctr: m.ctr, resultType: m.resultType };
+      const base = { id: a.id, name: a.name, adsetId: a.adsetId, campaignName: a.campaignName, spend: m.spend, results: m.results, cpa: m.cpa, ctr: m.ctr, frequency: m.frequency, impressions: m.impressions, resultType: m.resultType };
       let verdict: AdVerdict = "ok";
       let reason = "ผลใกล้เคียงค่าเฉลี่ยของ ad set";
       if (m.spend < opts.minSpend) {
@@ -75,4 +78,24 @@ export function reviewAds(ads: EntityWithMetrics[], opts: { minSpend: number; ta
   }
   const order: Record<AdVerdict, number> = { loser: 0, fatigue: 1, winner: 2, ok: 3, wait: 4 };
   return out.sort((a, b) => order[a.verdict] - order[b.verdict] || b.spend - a.spend);
+}
+
+/**
+ * โฆษณารายชิ้นที่ออโต้เมชันควรหยุด: เฉพาะตัวแพ้ที่หยุดได้อย่างปลอดภัย
+ * ข้ามตัวที่อยู่ใน ad set ซึ่งกำลังจะถูกหยุดทั้งชุด และตัวที่มีคำสั่งหยุดค้างรออนุมัติอยู่แล้ว
+ * และไม่หยุดจนเหลือ 0 ชิ้นใน ad set (เก็บตัวที่ดีที่สุดไว้เสมอ)
+ */
+export function adPauseProposals(reviews: AdReview[], skip: { adsetIds?: Set<string>; adIds?: Set<string> } = {}): ProposedAction[] {
+  const remaining = new Map<string, number>();
+  for (const r of reviews) remaining.set(r.adsetId || "none", (remaining.get(r.adsetId || "none") || 0) + 1);
+  const out: ProposedAction[] = [];
+  for (const r of reviews) {
+    const k = r.adsetId || "none";
+    if (r.verdict !== "loser" || !r.canPause) continue;
+    if (skip.adIds?.has(r.id) || (r.adsetId && skip.adsetIds?.has(r.adsetId))) continue;
+    if ((remaining.get(k) || 0) <= 1) continue;
+    remaining.set(k, (remaining.get(k) || 0) - 1);
+    out.push({ entityType: "ad", entityId: r.id, entityName: r.name, actionType: "pause", reason: `โฆษณารายชิ้น: ${r.reason}`, confidence: 0.7, signals: ["ad_loser"] });
+  }
+  return out;
 }

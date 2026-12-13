@@ -12,8 +12,11 @@ async function ensureDemoAccount() {
   const existing = await prisma.adAccount.findUnique({ where: { id: DEMO_ACCOUNT_ID } });
   if (existing) return;
   const anyActive = await prisma.adAccount.findFirst({ where: { isActive: true } });
-  await prisma.adAccount.create({
-    data: { id: DEMO_ACCOUNT_ID, name: "ร้านสาธิต (Demo)", currency: "THB", timezone: "Asia/Bangkok", accessTokenEnc: encrypt("demo-token"), businessName: "Demo Business", isActive: !anyActive, pageId: "page_demo", pixelId: "px_demo" },
+  // หลายคำขอเข้ามาพร้อมกันตอนเปิดครั้งแรกได้ จึงใช้ upsert กันชนกัน
+  await prisma.adAccount.upsert({
+    where: { id: DEMO_ACCOUNT_ID },
+    update: {},
+    create: { id: DEMO_ACCOUNT_ID, name: "ร้านสาธิต (Demo)", currency: "THB", timezone: "Asia/Bangkok", accessTokenEnc: encrypt("demo-token"), businessName: "Demo Business", isActive: !anyActive, pageId: "page_demo", pixelId: "px_demo" },
   });
   await prisma.automationSettings.upsert({ where: { accountId: DEMO_ACCOUNT_ID }, update: {}, create: { accountId: DEMO_ACCOUNT_ID, targetCpa: 80, dailyBudgetCap: 2000 } });
 }

@@ -33,7 +33,7 @@ export function effectiveChangePct(s: { maxChangePct: number }) {
 export type ActionType = "scale_up" | "scale_down" | "pause" | "resume" | "keep";
 
 export interface ProposedAction {
-  entityType: "adset" | "campaign";
+  entityType: "adset" | "campaign" | "ad";
   entityId: string;
   entityName: string;
   actionType: ActionType;
