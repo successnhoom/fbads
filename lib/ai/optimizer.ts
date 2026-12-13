@@ -64,7 +64,6 @@ export async function optimizeAdsets(
 
   const decision = await askJSON({
     schema: DecisionSchema,
-    effort: "high",
     user: `ตัดสินใจปรับงบ/สถานะ ad set จากข้อมูล ${ctx.lookbackDays} วันล่าสุด (สกุลเงิน ${ctx.currency})
 
 เป้าหมายและข้อจำกัดของบัญชี:

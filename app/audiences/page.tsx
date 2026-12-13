@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Field, Input, Textarea } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { Empty, PageHeader } from "@/components/ui/misc";
+import { Empty, PageHeader, ErrorBox } from "@/components/ui/misc";
 import { api, useFetch } from "@/lib/client";
 import type { AudiencePlan, ResolvedSegment } from "@/lib/ai/audience";
 import type { AudienceSuggestion } from "@prisma/client";
@@ -15,11 +15,13 @@ import { fmtNum, safeJson } from "@/lib/utils";
 export default function AudiencesPage() {
   const [form, setForm] = useState({ product: "", goal: "ยอดขาย", countries: "TH", budgetPerDay: "", extra: "" });
   const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
   const [result, setResult] = useState<{ plan: AudiencePlan; segments: ResolvedSegment[] } | null>(null);
   const { data: saved, reload } = useFetch<AudienceSuggestion[]>("/api/audiences");
 
   const run = async () => {
     setBusy(true);
+    setErr("");
     try {
       const r = await api<{ plan: AudiencePlan; segments: ResolvedSegment[] }>("/api/ai/audience", {
         method: "POST",
@@ -29,6 +31,7 @@ export default function AudiencesPage() {
       reload();
       toast.success("AI หากลุ่มเป้าหมายเสร็จแล้ว");
     } catch (e) {
+      setErr((e as Error).message);
       toast.error((e as Error).message);
     } finally {
       setBusy(false);
@@ -47,7 +50,8 @@ export default function AudiencesPage() {
             <Field label="ประเทศ (รหัส 2 ตัว คั่นด้วย ,)"><Input value={form.countries} onChange={(e) => setForm({ ...form, countries: e.target.value })} /></Field>
             <Field label="งบต่อวัน (ไม่บังคับ)"><Input type="number" value={form.budgetPerDay} onChange={(e) => setForm({ ...form, budgetPerDay: e.target.value })} /></Field>
             <Field label="ข้อมูลเพิ่มเติม"><Textarea value={form.extra} onChange={(e) => setForm({ ...form, extra: e.target.value })} placeholder="จุดเด่น คู่แข่ง กลุ่มที่เคยได้ผล/ไม่ได้ผล" /></Field>
-            <Button onClick={run} disabled={busy || form.product.length < 3} className="w-full"><Sparkles /> {busy ? "AI กำลังคิด (1-2 นาที)..." : "ให้ AI หากลุ่มเป้าหมาย"}</Button>
+            <Button onClick={run} disabled={busy || form.product.length < 3} className="w-full"><Sparkles /> {busy ? "AI กำลังคิด (ไม่เกิน 1 นาที)..." : "ให้ AI หากลุ่มเป้าหมาย"}</Button>
+            {err && <ErrorBox error={err} />}
           </CardContent>
         </Card>
 

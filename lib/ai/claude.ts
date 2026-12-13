@@ -11,6 +11,36 @@ export function claude() {
   return _client;
 }
 
+type Effort = "low" | "medium" | "high" | "xhigh";
+/**
+ * เว็บรันบน serverless ที่ตัดการทำงานที่ 60 วินาที ถ้า AI คิดนานกว่านั้นผู้ใช้จะไม่เห็นอะไรเลย
+ * จึงใช้ effort ต่ำเป็นค่าเริ่มต้น และตัดเองก่อนถึงเพดานเพื่อแจ้งสาเหตุได้
+ * (ถ้ารันบนเครื่องที่ไม่จำกัดเวลา ตั้ง AI_EFFORT=high และ AI_DEADLINE_MS ให้สูงขึ้นได้)
+ */
+const DEFAULT_EFFORT = (process.env.AI_EFFORT as Effort) || "low";
+export const AI_DEADLINE_MS = Number(process.env.AI_DEADLINE_MS) || 45_000;
+
+export class AiTimeoutError extends Error {
+  constructor() {
+    super(`AI คิดไม่ทันภายใน ${Math.round(AI_DEADLINE_MS / 1000)} วินาที ลองกดอีกครั้ง หรือเขียนรายละเอียดให้สั้นลง`);
+    this.name = "AiTimeoutError";
+  }
+}
+
+/** รอผลจาก stream แต่ยกเลิกเองเมื่อเกินเวลา จะได้แจ้งผู้ใช้ได้ก่อนที่ serverless จะตัด */
+export async function withDeadline<M>(stream: { finalMessage(): Promise<M>; abort(): void }, ms = AI_DEADLINE_MS): Promise<M> {
+  let timedOut = false;
+  const timer = setTimeout(() => { timedOut = true; stream.abort(); }, ms);
+  try {
+    return await stream.finalMessage();
+  } catch (e) {
+    if (timedOut) throw new AiTimeoutError();
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export const EXPERT_SYSTEM = `คุณคือ "AI Ads Expert" ผู้เชี่ยวชาญ Facebook/Instagram Ads (Meta Ads) ระดับ senior media buyer ที่ดูแลบัญชีโฆษณามาหลายร้อยบัญชีในประเทศไทยและต่างประเทศ
 
 หลักการทำงาน:
@@ -38,18 +68,18 @@ export async function askJSON<T extends z.ZodType>(opts: {
   schema: T;
   user: string;
   system?: string;
-  effort?: "low" | "medium" | "high" | "xhigh";
+  effort?: Effort;
   maxTokens?: number;
 }): Promise<z.infer<T>> {
   const stream = claude().messages.stream({
     model: AI_MODEL,
-    max_tokens: opts.maxTokens ?? 32000,
+    max_tokens: opts.maxTokens ?? 8000,
     system: [{ type: "text", text: opts.system ?? EXPERT_SYSTEM, cache_control: { type: "ephemeral" } }],
     thinking: { type: "adaptive" },
-    output_config: { effort: opts.effort ?? "high", format: zodOutputFormat(opts.schema) },
+    output_config: { effort: opts.effort ?? DEFAULT_EFFORT, format: zodOutputFormat(opts.schema) },
     messages: [{ role: "user", content: opts.user }],
   });
-  const msg = await stream.finalMessage();
+  const msg = await withDeadline(stream);
   if (msg.stop_reason === "refusal") {
     throw new Error(`AI ปฏิเสธคำขอ (${msg.stop_details?.category ?? "unknown"}): ${msg.stop_details?.explanation ?? ""}`);
   }
@@ -65,13 +95,13 @@ export async function askJSON<T extends z.ZodType>(opts: {
 export async function askText(opts: { user: string; system?: string; effort?: "low" | "medium" | "high" | "xhigh"; maxTokens?: number }) {
   const stream = claude().messages.stream({
     model: AI_MODEL,
-    max_tokens: opts.maxTokens ?? 32000,
+    max_tokens: opts.maxTokens ?? 8000,
     system: [{ type: "text", text: opts.system ?? EXPERT_SYSTEM, cache_control: { type: "ephemeral" } }],
     thinking: { type: "adaptive" },
-    output_config: { effort: opts.effort ?? "high" },
+    output_config: { effort: opts.effort ?? DEFAULT_EFFORT },
     messages: [{ role: "user", content: opts.user }],
   });
-  const msg = await stream.finalMessage();
+  const msg = await withDeadline(stream);
   if (msg.stop_reason === "refusal") throw new Error(`AI ปฏิเสธคำขอ: ${msg.stop_details?.explanation ?? ""}`);
   return msg.content
     .filter((b): b is Anthropic.TextBlock => b.type === "text")
