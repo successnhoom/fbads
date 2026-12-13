@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Heart, MessageCircle, Rocket, Share2, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -25,6 +25,8 @@ export default function BoostPage() {
   const [post, setPost] = useState<PagePost | null>(null);
   const [form, setForm] = useState({ dailyBudget: "100", days: "7", goal: "", linkUrl: "", strategy: "auto" as "auto" | StrategyKey, pixelId: "" });
   const [planning, setPlanning] = useState(false);
+  const [planErr, setPlanErr] = useState("");
+  const planRef = useRef<HTMLDivElement>(null);
   const [launching, setLaunching] = useState(false);
   const [result, setResult] = useState<{ plan: BoostPlan; request: BoostRequest } | null>(null);
   const [done, setDone] = useState<BoostLaunchResult | null>(null);
@@ -33,7 +35,7 @@ export default function BoostPage() {
 
   const plan = async () => {
     if (!post) return;
-    setPlanning(true); setResult(null); setDone(null);
+    setPlanning(true); setResult(null); setDone(null); setPlanErr("");
     try {
       const r = await api<{ plan: BoostPlan; request: BoostRequest }>("/api/boost/plan", {
         method: "POST",
@@ -45,7 +47,8 @@ export default function BoostPage() {
         },
       });
       setResult(r);
-    } catch (e) { toast.error((e as Error).message); } finally { setPlanning(false); }
+      setTimeout(() => planRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 100);
+    } catch (e) { setPlanErr((e as Error).message); toast.error((e as Error).message); } finally { setPlanning(false); }
   };
 
   const launch = async (status: "PAUSED" | "ACTIVE") => {
@@ -159,11 +162,12 @@ export default function BoostPage() {
               <Button className="w-full bg-gradient-to-r from-violet-600 to-fuchsia-600" disabled={planning || !post || !!missing || !(Number(form.dailyBudget) > 0)} onClick={plan}>
                 <Sparkles /> {planning ? "AI กำลังคิด..." : !post ? "เลือกโพสต์ทางซ้ายก่อน" : chosen ? "ให้ AI หากลุ่มเป้าหมาย" : "ให้ AI วางแผนการยิง"}
               </Button>
+              {planErr && <ErrorBox error={planErr} />}
             </div>
           </div>
 
           {result && st && (
-            <div className="glass-strong rounded-3xl p-5">
+            <div ref={planRef} className="glass-strong scroll-mt-20 rounded-3xl p-5">
               <div className="mb-1 flex items-center gap-2 text-xs text-violet-300"><Sparkles className="h-3.5 w-3.5" /> 3. แผนที่ {result.plan.byAI ? "AI" : "ระบบ"} แนะนำ</div>
               <h3 className="text-lg font-semibold">{st.label}</h3>
               <p className="mt-1 text-sm text-muted-foreground">{result.plan.why}</p>

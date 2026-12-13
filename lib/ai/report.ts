@@ -53,7 +53,6 @@ export async function generateReportMarkdown(
 
   const typeLabel = opts.type === "daily" ? "รายวัน" : opts.type === "weekly" ? "รายสัปดาห์" : "ตามช่วงที่กำหนด";
   const md = await askText({
-    effort: "high",
     user: `เขียน "รายงานผลโฆษณา${typeLabel}" ของบัญชี "${opts.accountName}" เป็น Markdown ภาษาไทย อ่านง่ายสำหรับเจ้าของธุรกิจแต่ละเอียดพอสำหรับนักการตลาด
 
 ข้อมูล (JSON):

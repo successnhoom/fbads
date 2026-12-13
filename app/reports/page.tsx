@@ -42,7 +42,7 @@ export default function ReportsPage() {
           <option value="custom">กำหนดเอง</option>
         </Select>
         {type === "custom" && <Input type="number" value={days} onChange={(e) => setDays(Number(e.target.value))} className="w-24" min={1} max={90} />}
-        <Button onClick={generate} disabled={busy}><Sparkles /> {busy ? "AI กำลังเขียนรายงาน (1-3 นาที)..." : "สร้างรายงานด้วย AI"}</Button>
+        <Button onClick={generate} disabled={busy}><Sparkles /> {busy ? "AI กำลังเขียนรายงาน (ไม่เกิน 1 นาที)..." : "สร้างรายงานด้วย AI"}</Button>
       </PageHeader>
       {error && <ErrorBox error={error} />}
       {loading && <Loading />}

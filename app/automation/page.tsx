@@ -72,7 +72,7 @@ export default function AutomationPage() {
   return (
     <div>
       <PageHeader title="AI ออโต้ปรับงบ / หยุด-เปิด Ad set" description="AI วิเคราะห์ตัวเลขทุกรอบ ตัดสินใจย้ายงบจากตัวแย่ไปตัวดี ภายใต้เพดานที่คุณกำหนด">
-        <Button onClick={run} disabled={running}><Play /> {running ? "AI กำลังวิเคราะห์ (1-2 นาที)..." : "รันวิเคราะห์ตอนนี้"}</Button>
+        <Button onClick={run} disabled={running}><Play /> {running ? "AI กำลังวิเคราะห์ (ไม่เกิน 1 นาที)..." : "รันวิเคราะห์ตอนนี้"}</Button>
       </PageHeader>
 
       <div className="grid gap-4 lg:grid-cols-3">

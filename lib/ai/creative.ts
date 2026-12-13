@@ -34,7 +34,6 @@ export async function generateCreatives(p: {
 }): Promise<CreativeSet> {
   return askJSON({
     schema: CreativeSetSchema,
-    effort: "medium",
     user: `เขียนข้อความโฆษณา Meta Ads ${p.count ?? 4} แบบ ที่แตกต่างกันด้านมุมการสื่อสาร
 
 สินค้า/บริการ: ${p.product}

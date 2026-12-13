@@ -80,7 +80,7 @@ export default function PlannerPage() {
             <Field label="รูปภาพโฆษณา (URL)" hint="ถ้าว่าง Meta จะดึงภาพจาก landing page"><Input value={form.imageUrl} onChange={(e) => setForm({ ...form, imageUrl: e.target.value })} placeholder="https://.../image.jpg" /></Field>
             <Field label="ข้อเสนอ"><Input value={form.offer} onChange={(e) => setForm({ ...form, offer: e.target.value })} /></Field>
             <Field label="ข้อมูลเพิ่มเติม"><Textarea value={form.extra} onChange={(e) => setForm({ ...form, extra: e.target.value })} /></Field>
-            <Button className="w-full" onClick={generate} disabled={busy || form.product.length < 3 || !Number(form.dailyBudget)}><Sparkles /> {busy ? "AI กำลังวางแผน (1-3 นาที)..." : "ให้ AI วางแผน"}</Button>
+            <Button className="w-full" onClick={generate} disabled={busy || form.product.length < 3 || !Number(form.dailyBudget)}><Sparkles /> {busy ? "AI กำลังวางแผน (ไม่เกิน 1 นาที)..." : "ให้ AI วางแผน"}</Button>
           </CardContent>
         </Card>
 

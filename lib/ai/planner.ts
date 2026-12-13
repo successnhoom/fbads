@@ -53,7 +53,6 @@ const GOAL_HINT: Record<PlanBrief["goal"], string> = {
 export async function generateCampaignPlan(brief: PlanBrief, currency: string): Promise<CampaignPlan> {
   return askJSON({
     schema: CampaignPlanSchema,
-    effort: "high",
     user: `วางแผนแคมเปญ Meta Ads ฉบับสมบูรณ์ พร้อมลงมือสร้างได้ทันที
 
 สินค้า/บริการ: ${brief.product}

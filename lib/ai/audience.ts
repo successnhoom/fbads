@@ -14,13 +14,13 @@ export type AudienceBrief = z.infer<typeof AudienceBriefSchema>;
 
 const SegmentSchema = z.object({
   name: z.string().describe("ชื่อกลุ่มเป้าหมายสั้น ๆ ภาษาไทย"),
-  persona: z.string().describe("อธิบายว่าคนกลุ่มนี้คือใคร ทำไมถึงซื้อ"),
-  rationale: z.string().describe("เหตุผลเชิงกลยุทธ์ว่าทำไมควรทดสอบกลุ่มนี้"),
+  persona: z.string().describe("คนกลุ่มนี้คือใคร ทำไมถึงซื้อ 1-2 ประโยค"),
+  rationale: z.string().describe("เหตุผลว่าทำไมควรทดสอบกลุ่มนี้ 1-2 ประโยค"),
   age_min: z.number().int().min(13).max(65),
   age_max: z.number().int().min(13).max(65),
   genders: z.array(z.enum(["male", "female"])).describe("ว่างเปล่า = ทุกเพศ"),
-  interest_keywords: z.array(z.string()).min(2).max(8).describe("คำค้นหา interest ภาษาอังกฤษสำหรับ Meta targeting search"),
-  interest_keywords_th: z.array(z.string()).max(6).describe("คำค้นหา interest ภาษาไทย (ถ้ามี)"),
+  interest_keywords: z.array(z.string()).min(2).max(5).describe("คำค้นหา interest ภาษาอังกฤษสำหรับ Meta targeting search"),
+  interest_keywords_th: z.array(z.string()).max(2).describe("คำค้นหา interest ภาษาไทย (ถ้ามี)"),
   placements: z.enum(["advantage", "feeds_only", "reels_stories"]).describe("รูปแบบ placement แนะนำ"),
   angle: z.string().describe("มุมการสื่อสาร/ข้อความหลักที่ควรใช้กับกลุ่มนี้"),
   priority: z.number().int().min(1).max(5).describe("1 = ทดสอบก่อน"),
@@ -29,7 +29,7 @@ const SegmentSchema = z.object({
 
 const AudiencePlanSchema = z.object({
   summary: z.string().describe("สรุปกลยุทธ์กลุ่มเป้าหมายโดยรวม 2-4 ประโยค"),
-  segments: z.array(SegmentSchema).min(3).max(6),
+  segments: z.array(SegmentSchema).min(3).max(4),
   broad_recommendation: z.string().describe("ควรทดสอบ Advantage+ audience / broad ควบคู่ด้วยหรือไม่ เพราะอะไร"),
   exclusions: z.array(z.string()).describe("กลุ่มที่ควร exclude เช่น ลูกค้าเดิม"),
 });
@@ -38,7 +38,6 @@ export type AudiencePlan = z.infer<typeof AudiencePlanSchema>;
 export async function generateAudiencePlan(brief: AudienceBrief): Promise<AudiencePlan> {
   return askJSON({
     schema: AudiencePlanSchema,
-    effort: "high",
     user: `ช่วยวางกลยุทธ์กลุ่มเป้าหมาย (audience) สำหรับยิงแอด Meta Ads ให้สินค้า/บริการนี้
 
 สินค้า/บริการ: ${brief.product}
@@ -48,7 +47,7 @@ export async function generateAudiencePlan(brief: AudienceBrief): Promise<Audien
 ข้อมูลเพิ่มเติม: ${brief.extra || "-"}
 
 ข้อกำหนด:
-- เสนอ 3-6 segment ที่แตกต่างกันจริง ๆ (ห้ามซ้ำกันแค่เปลี่ยนชื่อ) ครอบคลุม: กลุ่มตรง (core), กลุ่มใกล้เคียง (adjacent), และกลุ่มกว้าง
+- เสนอ 3-4 segment ที่แตกต่างกันจริง ๆ (ห้ามซ้ำกันแค่เปลี่ยนชื่อ) ครอบคลุม: กลุ่มตรง (core), กลุ่มใกล้เคียง (adjacent), และกลุ่มกว้าง
 - interest_keywords ต้องเป็นคำที่ Meta มีจริงใน interest targeting (เช่น "Online shopping", "Skin care", "Coffee") ไม่ใช่ประโยค
 - กระจาย suggested_budget_share_pct ให้รวมกันได้ 100
 - คิดถึง learning phase: ถ้างบน้อย ควรลดจำนวน segment`,
@@ -78,25 +77,31 @@ function placementSpec(p: string): Partial<TargetingSpec> {
 
 /** แปลง keyword ของ AI → interest จริงใน Meta + ประเมินขนาด audience */
 export async function resolveSegments(client: MetaClient, accountId: string, plan: AudiencePlan, countries: string[]): Promise<ResolvedSegment[]> {
-  const out: ResolvedSegment[] = [];
-  for (const seg of plan.segments) {
+  // ค้น interest ทุกคำของทุกกลุ่มพร้อมกัน (จำกัดทีละ 6) เพื่อให้จบทันเวลาของ serverless
+  const allKeywords = Array.from(new Set(plan.segments.flatMap((s) => [...s.interest_keywords, ...s.interest_keywords_th])));
+  const found = new Map<string, TargetingInterest | null>();
+  await pool(allKeywords, 6, async (kw) => {
+    try {
+      const r = await client.searchInterests(kw, 3);
+      found.set(kw, r.find((f) => f.name.toLowerCase() === kw.toLowerCase()) || r[0] || null);
+    } catch {
+      found.set(kw, null);
+    }
+  });
+  const floor = minTargetAge(countries);
+  const out = await pool(plan.segments, 4, async (seg): Promise<ResolvedSegment> => {
     const interests: TargetingInterest[] = [];
     const missing: string[] = [];
-    const keywords = [...seg.interest_keywords, ...seg.interest_keywords_th];
-    for (const kw of keywords) {
-      try {
-        const found = await client.searchInterests(kw, 3);
-        const best = found.find((f) => f.name.toLowerCase() === kw.toLowerCase()) || found[0];
-        if (best && !interests.some((i) => i.id === best.id)) interests.push(best);
-        else if (!best) missing.push(kw);
-      } catch {
-        missing.push(kw);
-      }
+    for (const kw of [...seg.interest_keywords, ...seg.interest_keywords_th]) {
+      const best = found.get(kw);
+      if (!best) missing.push(kw);
+      else if (!interests.some((i) => i.id === best.id)) interests.push(best);
     }
+    const ageMin = Math.max(floor, Math.min(seg.age_min, seg.age_max));
     const targeting: TargetingSpec = {
       geo_locations: { countries },
-      age_min: Math.max(minTargetAge(countries), seg.age_min),
-      age_max: Math.max(minTargetAge(countries), seg.age_max),
+      age_min: ageMin,
+      age_max: Math.max(ageMin, seg.age_min, seg.age_max),
       genders: seg.genders.length === 1 ? [seg.genders[0] === "male" ? 1 : 2] : undefined,
       flexible_spec: interests.length ? [{ interests: interests.map((i) => ({ id: i.id, name: i.name })) }] : undefined,
       targeting_automation: { advantage_audience: interests.length ? 0 : 1 },
@@ -109,19 +114,22 @@ export async function resolveSegments(client: MetaClient, accountId: string, pla
     } catch {
       estimate = undefined;
     }
-    out.push({
-      name: seg.name,
-      persona: seg.persona,
-      rationale: seg.rationale,
-      angle: seg.angle,
-      priority: seg.priority,
-      budgetSharePct: seg.suggested_budget_share_pct,
-      placements: seg.placements,
-      interests,
-      missingKeywords: missing,
-      targeting,
-      estimate,
-    });
-  }
+    return { name: seg.name, persona: seg.persona, rationale: seg.rationale, angle: seg.angle, priority: seg.priority, budgetSharePct: seg.suggested_budget_share_pct, placements: seg.placements, interests, missingKeywords: missing, targeting, estimate };
+  });
   return out.sort((a, b) => a.priority - b.priority);
+}
+
+/** ทำงานพร้อมกันไม่เกิน limit งาน คืนผลตามลำดับเดิม */
+export async function pool<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, async () => {
+      while (next < items.length) {
+        const i = next++;
+        out[i] = await fn(items[i]);
+      }
+    }),
+  );
+  return out;
 }
