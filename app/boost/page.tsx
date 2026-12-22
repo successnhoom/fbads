@@ -11,6 +11,7 @@ import { cn, fmtMoney } from "@/lib/utils";
 import { STRATEGIES, type BoostLaunchResult, type BoostPlan, type BoostRequest, type StrategyKey } from "@/lib/ai/boost";
 import type { PagePost } from "@/lib/meta/types";
 import { rankPosts } from "@/lib/boost-score";
+import { PolicyPanel } from "@/components/policy-panel";
 
 const GOAL_EXAMPLES = ["อยากให้คนทักแชทมาสั่งซื้อ", "อยากให้คนในเชียงใหม่รู้จักร้าน", "อยากได้ยอดไลก์และแชร์เยอะ ๆ", "อยากให้คนดูคลิปนี้"];
 
@@ -183,8 +184,11 @@ export default function BoostPage() {
                 <div><b>งบ:</b> {fmtMoney(result.request.dailyBudget, cur)}/วัน × {result.request.days} วัน</div>
                 <div><b>คาดหวัง:</b> {result.plan.expectation}</div>
                 {result.plan.warnings.map((w, i) => <div key={i} className="rounded-xl border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-100">⚠️ {w}</div>)}
+                {result.plan.policy && <PolicyPanel policy={result.plan.policy} compact />}
               </div>
-              {!done ? (
+              {result.plan.policy?.verdict === "block" ? (
+                <div className="mt-4 rounded-xl border border-red-400/40 bg-red-500/10 p-3 text-xs">ระบบไม่สร้างโฆษณานี้ให้ เพราะผิดกฎโฆษณาชัดเจนและเสี่ยงโดนปิดบัญชี เลือกโพสต์อื่น หรือแก้โพสต์ตามคำแนะนำด้านบนก่อน</div>
+              ) : !done ? (
                 <div className="mt-4 space-y-2">
                   <Button className="w-full" disabled={launching} onClick={() => launch("PAUSED")}><Rocket /> {launching ? "กำลังสร้างใน Meta..." : "สร้างโฆษณา (หยุดไว้ก่อน ตรวจแล้วค่อยเปิด)"}</Button>
                   <Button className="w-full" variant="success" disabled={launching} onClick={() => launch("ACTIVE")}>สร้างและเปิดยิงทันที</Button>

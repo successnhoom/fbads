@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import { Bot, Check, Pause, Play, RefreshCw, X } from "lucide-react";
@@ -10,6 +10,7 @@ import { Empty, ErrorBox, Loading, PageHeader } from "@/components/ui/misc";
 import { api, useFetch } from "@/lib/client";
 import { cn, fmtMoney } from "@/lib/utils";
 import type { MonitorRow } from "@/app/api/monitor/route";
+import type { StructureHealth } from "@/lib/automation/andromeda";
 
 const VERDICT: Record<MonitorRow["verdict"], [string, "success" | "danger" | "warning" | "muted" | "cyan"]> = {
   loser: ["ควรหยุด", "danger"],
@@ -22,7 +23,7 @@ const VERDICT: Record<MonitorRow["verdict"], [string, "success" | "danger" | "wa
 const FILTERS = [["all", "ทั้งหมด"], ["act", "ต้องจัดการ"], ["running", "กำลังวิ่ง"], ["off", "ไม่ได้วิ่ง"]] as const;
 const RESULT_TH: Record<string, string> = { reach: "คนเห็น", messages: "แชท", leads: "ลีด", purchases: "ยอดซื้อ", link_clicks: "คลิก", engagement: "มีส่วนร่วม", video_views: "ยอดวิว", mixed: "ผลลัพธ์" };
 
-interface Data { rows: MonitorRow[]; cachedAt: string; currency: string; days: number; automation: { enabled: boolean; mode: string; manageAds: boolean } }
+interface Data { structure: StructureHealth; rows: MonitorRow[]; cachedAt: string; currency: string; days: number; automation: { enabled: boolean; mode: string; manageAds: boolean } }
 
 export default function MonitorPage() {
   const [days, setDays] = useState(7);
@@ -31,6 +32,13 @@ export default function MonitorPage() {
   const [busy, setBusy] = useState("");
   const { data, error, loading, reload } = useFetch<Data>(`/api/monitor?days=${days}${fresh ? "&fresh=1" : ""}`, [days, fresh]);
   const cur = data?.currency || "THB";
+  // เฝ้าดูสด: ดึงตัวเลขใหม่จาก Meta ทุก 5 นาทีขณะเปิดหน้านี้ค้างไว้ (ถี่กว่านี้ Meta ยังไม่อัปเดตตัวเลขและเปลืองโควตา)
+  const [live, setLive] = useState(false);
+  useEffect(() => {
+    if (!live) return;
+    const t = setInterval(() => { if (document.visibilityState === "visible") setFresh((n) => n + 1); }, 5 * 60_000);
+    return () => clearInterval(t);
+  }, [live]);
 
   const setStatus = async (r: MonitorRow, status: "ACTIVE" | "PAUSED") => {
     if (!confirm(status === "PAUSED" ? `หยุดโฆษณา "${r.name}" ?` : `เปิดโฆษณา "${r.name}" อีกครั้ง? เงินจะเริ่มถูกใช้ต่อ`)) return;
@@ -61,6 +69,7 @@ export default function MonitorPage() {
         <Select value={days} onChange={(e) => setDays(Number(e.target.value))} className="w-36">
           <option value={3}>3 วันล่าสุด</option><option value={7}>7 วันล่าสุด</option><option value={14}>14 วันล่าสุด</option><option value={30}>30 วันล่าสุด</option>
         </Select>
+        <Button variant={live ? "success" : "outline"} onClick={() => setLive((v) => !v)} title="ดึงตัวเลขใหม่ทุก 5 นาทีขณะเปิดหน้านี้">{live ? "● เฝ้าดูสดอยู่" : "เฝ้าดูสด"}</Button>
         <Button variant="outline" onClick={() => setFresh((n) => n + 1)} disabled={loading}><RefreshCw className={cn(loading && "animate-spin")} /> ดึงข้อมูลใหม่</Button>
       </PageHeader>
 
@@ -83,6 +92,27 @@ export default function MonitorPage() {
           {([["loser", "ควรหยุด"], ["fatigue", "เริ่มล้า"], ["winner", "ตัวเด่น"], ["ok", "ปกติ"], ["wait", "รอข้อมูล"]] as const).map(([k, label]) => (
             <div key={k} className="glass rounded-2xl p-4"><div className="text-2xl font-semibold">{count(k)}</div><div className="text-xs text-muted-foreground">{label}</div></div>
           ))}
+        </div>
+      )}
+
+      {data?.structure && (
+        <div className="glass mb-4 rounded-2xl p-4 text-sm">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className={cn("flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl text-xl font-semibold", data.structure.score >= 75 ? "bg-emerald-500/20 text-emerald-200" : data.structure.score >= 50 ? "bg-amber-500/20 text-amber-200" : "bg-red-500/20 text-red-200")}>{data.structure.score}</div>
+            <div className="min-w-0 flex-1">
+              <div className="font-medium">ความพร้อมของโครงสร้างต่อระบบ Andromeda ของ Meta</div>
+              <div className="text-xs text-muted-foreground">ชุดโฆษณาที่วิ่ง {data.structure.stats.activeAdsets} ชุด · โฆษณา {data.structure.stats.activeAds} ชิ้น · เฉลี่ย {data.structure.stats.avgAdsPerAdset} ชิ้นต่อชุด · คะแนนเป็นแนวทางของระบบเรา ไม่ใช่ตัวเลขจาก Meta</div>
+            </div>
+          </div>
+          <div className="mt-3 grid gap-2 md:grid-cols-2">
+            {data.structure.findings.map((f, i) => (
+              <div key={i} className={cn("rounded-xl border px-3 py-2 text-xs", f.level === "good" ? "border-emerald-400/30 bg-emerald-500/10" : f.level === "bad" ? "border-red-400/30 bg-red-500/10" : "border-amber-400/30 bg-amber-500/10")}>
+                <div className="font-medium">{f.title}</div>
+                <div className="mt-0.5 text-muted-foreground">{f.detail}</div>
+                <div className="mt-1">ควรทำ: {f.action}</div>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 

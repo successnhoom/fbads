@@ -2,6 +2,7 @@ import { handler, ok } from "@/lib/api";
 import { requireAccount } from "@/lib/accounts";
 import { getSnapshot } from "@/lib/snapshot-cache";
 import { reviewAds, type AdVerdict } from "@/lib/automation/ad-review";
+import { structureHealth } from "@/lib/automation/andromeda";
 import { prisma } from "@/lib/db";
 
 export const maxDuration = 60;
@@ -60,5 +61,5 @@ export const GET = handler(async (req) => {
   });
   const order: Record<string, number> = { loser: 0, fatigue: 1, winner: 2, ok: 3, wait: 4, off: 5 };
   rows.sort((x, y) => order[x.verdict] - order[y.verdict] || y.spend - x.spend);
-  return ok({ rows, cachedAt, currency: account.currency, days, automation: { enabled: settings.enabled, mode: settings.mode, manageAds: settings.manageAds } });
+  return ok({ structure: structureHealth(snapshot.adsets, snapshot.ads, days), rows, cachedAt, currency: account.currency, days, automation: { enabled: settings.enabled, mode: settings.mode, manageAds: settings.manageAds } });
 });
