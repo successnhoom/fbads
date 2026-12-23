@@ -15,6 +15,7 @@ const Schema = z.object({
   maxAdsetBudget: z.number().min(1).optional(),
   lookbackDays: z.number().int().min(1).max(30).optional(),
   pauseWhenCpaOver: z.number().min(1).nullable().optional(),
+  manageAds: z.boolean().optional(),
   notifyWebhookUrl: z.string().url().nullable().optional().or(z.literal("")),
 });
 

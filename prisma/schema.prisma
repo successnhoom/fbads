@@ -51,6 +51,7 @@ model AutomationSettings {
   lookbackDays       Int     @default(7)
   pauseWhenCpaOver   Float?                      // หยุดเมื่อ CPA เกินเท่านี้ (เท่าของ target)
   notifyWebhookUrl   String?
+  manageAds          Boolean @default(true)       // ให้ออโต้เมชันดูแลโฆษณารายชิ้นด้วย (หยุดตัวที่แพ้)
   updatedAt          DateTime @updatedAt
 }
 

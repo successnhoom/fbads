@@ -39,3 +39,17 @@ test("ข้อมูลที่จำไว้ใช้ได้ 15 นาท�
   assert.equal(isFresh("bad", now), false);
   assert.equal(SNAPSHOT_TTL_MS, 15 * 60 * 1000);
 });
+
+test("ออโต้เมชันเสนอหยุดเฉพาะโฆษณาที่แพ้และหยุดได้อย่างปลอดภัย", async () => {
+  const { adPauseProposals } = await import("../lib/automation/ad-review");
+  const rs = reviewAds([ad("win", "s1", 600, 12), ad("lose", "s1", 600, 3), ad("dead", "s1", 800, 0), ad("solo", "s3", 700, 0), ad("x1", "s4", 800, 0), ad("x2", "s4", 800, 0)], opts);
+  const ids = (p: ReturnType<typeof adPauseProposals>) => p.map((x) => x.entityId).sort();
+  const all = adPauseProposals(rs);
+  assert.ok(all.every((a) => a.entityType === "ad" && a.actionType === "pause"));
+  assert.ok(!ids(all).includes("win") && !ids(all).includes("solo"));
+  assert.ok(ids(all).includes("lose") && ids(all).includes("dead"));
+  // s4: ทั้งสองชิ้นแพ้ แต่ต้องเหลือไว้อย่างน้อยหนึ่งชิ้น
+  assert.equal(all.filter((a) => a.entityId === "x1" || a.entityId === "x2").length, 1);
+  assert.deepEqual(ids(adPauseProposals(rs, { adsetIds: new Set(["s1", "s4"]) })), []);
+  assert.ok(!ids(adPauseProposals(rs, { adIds: new Set(["lose"]) })).includes("lose"));
+});

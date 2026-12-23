@@ -84,6 +84,7 @@ export default function AutomationPage() {
           <CardContent className="grid gap-4 md:grid-cols-2">
             <div className="md:col-span-2 flex flex-wrap gap-6">
               <Switch checked={!!form.enabled} onChange={(v) => setForm({ ...form, enabled: v })} label="เปิดออโต้เมชัน (รันตามเวลา cron)" />
+              <Switch checked={form.manageAds !== false} onChange={(v) => setForm({ ...form, manageAds: v })} label="ดูแลโฆษณารายชิ้นด้วย (หยุดตัวที่แพ้)" />
               <Field label="โหมด">
                 <Select value={form.mode || "approve"} onChange={(e) => setForm({ ...form, mode: e.target.value })}>
                   <option value="approve">เสนอแล้วรอให้ฉันอนุมัติ (ปลอดภัย)</option>

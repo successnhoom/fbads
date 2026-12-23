@@ -4,6 +4,8 @@ import { invalidateSnapshots } from "@/lib/snapshot-cache";
 import { loadAccountSnapshot } from "@/lib/meta/data";
 import { optimizeAdsets } from "@/lib/ai/optimizer";
 import { BUDGET_COOLDOWN_DAYS, settingsFromDb, type ProposedAction } from "./rules";
+import { adPauseProposals, reviewAds } from "./ad-review";
+import { isSecurityHold } from "@/lib/api";
 import type { AdAccount } from "@prisma/client";
 import type { MetaClient } from "@/lib/meta/client";
 
@@ -48,8 +50,17 @@ export async function runOptimization(account: AdAccount, opts: { force?: boolea
     create: { accountId: account.id, date: snap.until, level: "account", entityId: account.id, dataJson: JSON.stringify(snap.account.metrics) },
   });
 
+  // โฆษณารายชิ้น: หยุดตัวที่แพ้เพื่อนใน ad set เดียวกัน (ไม่ซ้ำกับคำสั่งที่ค้างอยู่ และไม่ยุ่งกับ ad set ที่กำลังจะถูกหยุด)
+  if (settings.manageAds) {
+    const stillPending = await prisma.actionLog.findMany({ where: { accountId: account.id, status: "pending", entityType: "ad" }, select: { entityId: true } });
+    const pausingAdsets = new Set(result.actions.filter((a) => a.entityType === "adset" && a.actionType === "pause").map((a) => a.entityId));
+    const reviews = reviewAds(snap.ads, { minSpend: settings.minSpendToJudge, targetCpa: settings.targetCpa });
+    result.actions.push(...adPauseProposals(reviews, { adsetIds: pausingAdsets, adIds: new Set(stillPending.map((p) => p.entityId)) }));
+  }
+
   const actionable = result.actions.filter((a) => a.actionType !== "keep");
   let applied = 0, pending = 0, failed = 0;
+  let blocked = false; // Meta ล็อกการแก้ไขของบัญชี: หยุดยิงคำสั่งต่อ เพื่อไม่ให้ดูเป็นกิจกรรมผิดปกติมากขึ้น
 
   for (const a of actionable) {
     const log = await prisma.actionLog.create({
@@ -64,16 +75,17 @@ export async function runOptimization(account: AdAccount, opts: { force?: boolea
         afterJson: JSON.stringify({ dailyBudget: a.newBudget }),
         reason: a.reason,
         confidence: a.confidence,
-        status: settings.mode === "auto" ? "applied" : "pending",
+        status: "pending",
       },
     });
-    if (settings.mode === "auto") {
+    if (settings.mode === "auto" && !blocked) {
       try {
         await applyAction(client, account.currency, a);
         await prisma.actionLog.update({ where: { id: log.id }, data: { status: "applied", appliedAt: new Date() } });
         applied++;
       } catch (e) {
-        await prisma.actionLog.update({ where: { id: log.id }, data: { status: "failed", error: (e as Error).message } });
+        blocked = isSecurityHold((e as Error).message);
+        await prisma.actionLog.update({ where: { id: log.id }, data: { status: "failed", error: (e as Error).message.slice(0, 500) } });
         failed++;
       }
     } else pending++;

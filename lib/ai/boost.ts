@@ -7,6 +7,7 @@ import { z } from "zod";
 import { askJSON } from "./claude";
 import type { MetaClient } from "@/lib/meta/client";
 import { minTargetAge, type PagePost, type TargetingSpec } from "@/lib/meta/types";
+import { checkPolicy, type PolicyResult } from "@/lib/policy/rules";
 
 type Strategy = {
   label: string;
@@ -84,7 +85,12 @@ export const BoostPlanSchema = z.object({
   interests: z.array(z.object({ id: z.string(), name: z.string() })),
   byAI: z.boolean(),
 });
-export type BoostPlan = z.infer<typeof BoostPlanSchema>;
+export type BoostPlan = z.infer<typeof BoostPlanSchema> & { policy?: PolicyResult };
+
+/** ข้อความที่ต้องผ่านการตรวจกฎก่อนยิง: ข้อความในโพสต์และเป้าหมายที่ผู้ใช้พิมพ์ */
+export function boostPolicy(req: Pick<BoostRequest, "postMessage" | "goal">): PolicyResult {
+  return checkPolicy(`${req.postMessage}\n${req.goal}`);
+}
 
 /** ทางสำรองเมื่อไม่มี AI: เดาวิธียิงจากคำในเป้าหมาย */
 export function guessStrategy(goal: string, hasLink: boolean, postType?: string): StrategyKey {
@@ -183,7 +189,8 @@ ${STRATEGY_KEYS.map((k) => `- ${k}: ${STRATEGIES[k].desc}`).join("\n")}
       }
     }
   }
-  const floor = minTargetAge(req.countries);
+  const policy = boostPolicy(req);
+  const floor = Math.max(minTargetAge(req.countries), policy.minAge);
   const ageMin = Math.max(floor, ai ? Math.min(ai.age_min, ai.age_max) : floor);
   const ageMax = Math.max(ageMin, ai ? Math.max(ai.age_min, ai.age_max) : 65);
   const targeting: TargetingSpec = {
@@ -205,8 +212,11 @@ ${STRATEGY_KEYS.map((k) => `- ${k}: ${STRATEGIES[k].desc}`).join("\n")}
     targeting: targeting as unknown as Record<string, unknown>,
     interests,
     byAI: !!ai,
+    policy,
   };
 }
+
+export class PolicyBlockedError extends Error {}
 
 export interface BoostLaunchResult {
   campaignId: string;
@@ -225,6 +235,10 @@ export async function launchBoost(
   const { req, plan } = p;
   const blocker = strategyBlocker(p.plan.strategy, req);
   if (blocker) throw new Error(`จุดประสงค์ "${st.label}" ยังใช้ไม่ได้: ${blocker}`);
+  // ตรวจกฎซ้ำที่ฝั่งเซิร์ฟเวอร์ทุกครั้ง: โฆษณาที่ผิดกฎชัดเจนจะไม่ถูกสร้าง ไม่ว่าหน้าจอจะส่งอะไรมา
+  const policy = boostPolicy(req);
+  const blocks = policy.findings.filter((f) => f.severity === "block");
+  if (blocks.length) throw new PolicyBlockedError(`ยิงโฆษณานี้ไม่ได้ เพราะผิดกฎโฆษณา: ${blocks.map((f) => `${f.title} ("${f.match}")`).join(", ")} ระบบจึงไม่สร้างโฆษณาให้ และไม่มีการตัดเงิน`);
   const end = new Date(Date.now() + req.days * 86400000).toISOString();
   // Meta บังคับแนบตัวตนผู้ลงโฆษณาในบางบัญชี: ใช้ค่าเดียวกับ ad set ล่าสุดของบัญชี
   const regulation = await client.latestRegulation(p.accountId).catch(() => undefined);

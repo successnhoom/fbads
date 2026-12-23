@@ -27,6 +27,11 @@ export function fail(e: unknown, status = 500) {
     message = `Meta ระงับการสร้างและแก้ไขโฆษณาจากระบบภายนอกของบัญชีนี้ชั่วคราวเพื่อความปลอดภัย${cleaned} โฆษณาเดิมยังวิ่งปกติ วิธีแก้: เปิด Ads Manager ในหน้าต่างไม่ระบุตัวตน ล็อกอินใหม่ กดแก้ไขชุดโฆษณาตัวใดก็ได้ แล้วมองหาปุ่ม "เริ่มการยืนยันตัวตน" (Start authentication) ทางขวา ถ้าไม่มีปุ่ม Meta มักปลดเองใน 2-5 วัน ระหว่างนี้สร้างโฆษณาใน Ads Manager โดยตรงได้ และอย่ากดสร้างซ้ำหลายครั้ง`;
     status = 403;
   }
+  if (/^ยิงโฆษณานี้ไม่ได้ เพราะผิดกฎโฆษณา/.test(message)) status = 422;
+  else if (err?.name !== "ZodError" && typeof (err as { status?: unknown })?.status === "number" && status === 500) {
+    const s = (err as unknown as { status: number }).status;
+    if (s >= 400 && s < 600) status = s;
+  }
   console.error("[api]", err);
   return NextResponse.json({ ok: false, error: message }, { status });
 }
