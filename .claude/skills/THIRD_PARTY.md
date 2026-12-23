@@ -33,3 +33,8 @@ Credits carried by the upstream files: check H of `google-ads-search-terms` and 
 Not included, on purpose: the upstream `google-ads-mcp` skill (unpinned install, credentials in files, raw mutate tool) and the AgriciDaniel Google reference files (not usable without the rest of that plugin).
 
 The three export-based skills (`google-ads-search-terms`, `google-ads-smart-bidding`, `google-ads-pmax`) work from files exported from Google Ads; they state that their menu paths were not verified in a live account.
+
+## Written for this project (not third party)
+
+- `google-ads-rsa-copy`: Responsive Search Ad copy rules, including Thai character counting verified against the live service.
+- `google-ads-pipeboard-launch`: build order, targeting, bidding and cleanup for Google Ads through Pipeboard, from live calls on 2026-12-23.
