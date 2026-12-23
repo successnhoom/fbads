@@ -16,6 +16,8 @@ const DEFAULT_URL = "https://google-ads.mcp.pipeboard.co/";
 export const MICROS = 1_000_000;
 export const LANG_THAI = "1044";
 export const LANG_ENGLISH = "1000";
+/** เพดานราคาต่อคลิกเริ่มต้น (บาท) ของแบบการรับรู้ เมื่อผู้ใช้ไม่ได้กำหนด */
+export const SHARE_DEFAULT_CEILING = 20;
 
 type Json = Record<string, unknown>;
 
@@ -32,12 +34,13 @@ export interface GBilling { ok: boolean; remaining: number | null; note: string 
 export interface KeywordIdea { text: string; searches: number; competition: string; bidLow: number | null; bidHigh: number | null }
 export interface GKeyword { text: string; matchType: "EXACT" | "PHRASE" | "BROAD" }
 export interface SearchCampaignInput {
-  name: string; dailyBudget: number; bidding: "TARGET_SPEND" | "MAXIMIZE_CONVERSIONS" | "MANUAL_CPC"; maxCpc?: number;
-  locations?: string[]; keywords: GKeyword[]; negatives: string[];
-  headlines: string[]; descriptions: string[]; finalUrl: string; path1?: string; path2?: string;
+  name: string; dailyBudget: number; bidding: "TARGET_SPEND" | "MAXIMIZE_CONVERSIONS" | "MANUAL_CPC" | "TARGET_IMPRESSION_SHARE"; maxCpc?: number;
+  locations?: string[]; negatives: string[]; callouts?: string[];
+  adGroups: Array<{ name: string; keywords: GKeyword[]; headlines: string[]; descriptions: string[] }>;
+  finalUrl: string; path1?: string; path2?: string;
   status: "ENABLED" | "PAUSED";
 }
-export interface SearchCampaignResult { campaignId: string; adGroupId: string; adId: string; status: "ENABLED" | "PAUSED"; keywordsCreated: number; warnings: string[] }
+export interface SearchCampaignResult { campaignId: string; adGroupIds: string[]; adIds: string[]; status: "ENABLED" | "PAUSED"; keywordsCreated: number; warnings: string[] }
 
 const num = (v: unknown) => (typeof v === "number" ? v : Number(v) || 0);
 
@@ -172,14 +175,22 @@ export class GoogleAdsClient {
    */
   async createSearchCampaign(customerId: string, p: SearchCampaignInput): Promise<SearchCampaignResult> {
     const warnings: string[] = [];
+    // tool สร้างแคมเปญไม่มีช่องเพดานราคาที่ "ส่วนแบ่งการแสดงผล" บังคับ จึงสร้างเป็นคุมราคาเองก่อน แล้วสลับกลยุทธ์ด้วย mutate
+    const share = p.bidding === "TARGET_IMPRESSION_SHARE";
     const created = await this.tool<{ campaign?: Json; warnings?: unknown[] }>("create_google_ads_campaign", {
       customer_id: customerId, name: p.name, budget_amount_micros: Math.round(p.dailyBudget * MICROS), status: "PAUSED",
-      advertising_channel_type: "SEARCH", bidding_strategy_type: p.bidding, geo_target_country_code: "TH",
+      advertising_channel_type: "SEARCH", bidding_strategy_type: share ? "MANUAL_CPC" : p.bidding, geo_target_country_code: "TH",
       target_google_search: true, target_search_network: false, target_content_network: false, target_partner_search_network: false,
     });
     const campaignId = String(created.campaign?.id || "");
     if (!campaignId) throw new GoogleAdsError("Google Ads ไม่ได้คืนรหัสแคมเปญกลับมา");
     try {
+      if (share) {
+        await this.tool("execute_google_ads_mutate", { customer_id: customerId, resource_type: "campaigns", operations: [{
+          update: { resourceName: `customers/${customerId}/campaigns/${campaignId}`, targetImpressionShare: { location: "ANYWHERE_ON_PAGE", locationFractionMicros: 900000, cpcBidCeilingMicros: Math.round((p.maxCpc || SHARE_DEFAULT_CEILING) * MICROS) } },
+          updateMask: "target_impression_share.location,target_impression_share.location_fraction_micros,target_impression_share.cpc_bid_ceiling_micros",
+        }] });
+      }
       await this.tool("set_google_ads_language_targeting", { customer_id: customerId, campaign_id: campaignId, language_constants: [LANG_THAI, LANG_ENGLISH] });
       if (p.locations?.length) {
         try {
@@ -190,27 +201,40 @@ export class GoogleAdsClient {
           warnings.push(`ตั้งพื้นที่เจาะจงไม่สำเร็จ จึงยิงทั้งประเทศไทยแทน (${(e as Error).message.slice(0, 140)})`);
         }
       }
-      const ag = await this.tool<{ ad_group?: Json }>("create_google_ads_ad_group", {
-        customer_id: customerId, campaign_id: campaignId, name: `${p.name} - กลุ่มคำค้น`.slice(0, 120), status: "ENABLED", type: "SEARCH_STANDARD",
-        cpc_bid_micros: p.bidding === "MANUAL_CPC" && p.maxCpc ? Math.round(p.maxCpc * MICROS) : undefined,
-      });
-      const adGroupId = String(ag.ad_group?.id || "");
-      if (!adGroupId) throw new GoogleAdsError("Google Ads ไม่ได้คืนรหัสกลุ่มโฆษณากลับมา");
-      const kw = await this.tool<{ total_created?: number; errors?: Array<Json> }>("add_google_ads_keywords", {
-        customer_id: customerId, ad_group_id: adGroupId, keywords: p.keywords.map((k) => ({ text: k.text, match_type: k.matchType })), default_status: "ENABLED",
-      });
-      const keywordsCreated = num(kw.total_created);
-      if (!keywordsCreated) throw new GoogleAdsError(`เพิ่มคีย์เวิร์ดไม่ได้เลย: ${JSON.stringify(kw.errors || []).slice(0, 400)}`, 400);
-      if (kw.errors?.length) warnings.push(`คีย์เวิร์ด ${kw.errors.length} คำถูก Google ปฏิเสธ: ${kw.errors.map((e) => String((e.keyword as Json)?.text || e.text || "")).filter(Boolean).join(", ").slice(0, 200)}`);
+      const adGroupIds: string[] = [];
+      const adIds: string[] = [];
+      let keywordsCreated = 0;
+      for (const g of p.adGroups) {
+        const ag = await this.tool<{ ad_group?: Json }>("create_google_ads_ad_group", {
+          customer_id: customerId, campaign_id: campaignId, name: g.name.slice(0, 120), status: "ENABLED", type: "SEARCH_STANDARD",
+          cpc_bid_micros: p.bidding === "MANUAL_CPC" && p.maxCpc ? Math.round(p.maxCpc * MICROS) : undefined,
+        });
+        const adGroupId = String(ag.ad_group?.id || "");
+        if (!adGroupId) throw new GoogleAdsError("Google Ads ไม่ได้คืนรหัสกลุ่มโฆษณากลับมา");
+        const kw = await this.tool<{ total_created?: number; errors?: Array<Json> }>("add_google_ads_keywords", {
+          customer_id: customerId, ad_group_id: adGroupId, keywords: g.keywords.map((k) => ({ text: k.text, match_type: k.matchType })), default_status: "ENABLED",
+        });
+        if (!num(kw.total_created)) throw new GoogleAdsError(`เพิ่มคีย์เวิร์ดของกลุ่ม "${g.name}" ไม่ได้เลย: ${JSON.stringify(kw.errors || []).slice(0, 400)}`, 400);
+        keywordsCreated += num(kw.total_created);
+        if (kw.errors?.length) warnings.push(`คีย์เวิร์ด ${kw.errors.length} คำของกลุ่ม "${g.name}" ถูก Google ปฏิเสธ`);
+        const ad = await this.tool<{ ad?: Json }>("create_google_ads_responsive_search_ad", {
+          customer_id: customerId, ad_group_id: adGroupId, headlines: g.headlines, descriptions: g.descriptions, final_urls: [p.finalUrl], path1: p.path1, path2: p.path1 ? p.path2 : undefined, status: "ENABLED",
+        });
+        adGroupIds.push(adGroupId);
+        adIds.push(String(ad.ad?.id || ad.ad?.ad_id || ""));
+      }
       if (p.negatives.length) {
         await this.tool("add_google_ads_negative_keywords", { customer_id: customerId, campaign_id: campaignId, keywords: p.negatives.map((t) => ({ text: t, match_type: "PHRASE" })) })
           .catch((e) => warnings.push(`เพิ่มคำกันออกไม่สำเร็จ (${(e as Error).message.slice(0, 140)})`));
       }
-      const ad = await this.tool<{ ad?: Json }>("create_google_ads_responsive_search_ad", {
-        customer_id: customerId, ad_group_id: adGroupId, headlines: p.headlines, descriptions: p.descriptions, final_urls: [p.finalUrl], path1: p.path1, path2: p.path1 ? p.path2 : undefined, status: "ENABLED",
-      });
+      // ข้อความเสริมเป็นส่วนเพิ่ม ถ้าตัวใดไม่ผ่านไม่ต้องล้มทั้งแคมเปญ
+      let calloutFails = 0;
+      for (const text of p.callouts ?? []) {
+        await this.tool("create_google_ads_callout", { customer_id: customerId, callout_text: text, campaign_id: campaignId }).catch(() => { calloutFails++; });
+      }
+      if (calloutFails) warnings.push(`ข้อความเสริม ${calloutFails} แบบเพิ่มไม่สำเร็จ เพิ่มเองได้ใน Google Ads`);
       if (p.status === "ENABLED") await this.setCampaignStatus(customerId, campaignId, "ENABLED");
-      return { campaignId, adGroupId, adId: String(ad.ad?.id || ad.ad?.ad_id || ""), status: p.status, keywordsCreated, warnings };
+      return { campaignId, adGroupIds, adIds, status: p.status, keywordsCreated, warnings };
     } catch (e) {
       const cleaned = await this.removeCampaign(customerId, campaignId).then(() => true, () => false);
       const err = e as Error;

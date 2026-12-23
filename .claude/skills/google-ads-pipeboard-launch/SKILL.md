@@ -24,7 +24,9 @@ Written for this project from live calls on 2026-12-23 (76 tools). Code: `lib/go
 5. `add_google_ads_keywords`: `[{ text, match_type }]`. Check `total_created` and `errors`; partial failure is normal.
 6. `add_google_ads_negative_keywords` at campaign level.
 7. `create_google_ads_responsive_search_ad`: 3 to 15 headlines (30 chars), 2 to 4 descriptions (90 chars), `final_urls`. Limits count every code point, Thai marks included.
-8. `enable_google_ads_campaign` only if the user asked to go live.
+8. Repeat 4 to 7 for each ad group: one search intent per group, so keywords and ad text match (ad relevance is a Quality Score component).
+9. `create_google_ads_callout` with `campaign_id` for each callout (25 chars). Treat failures as warnings.
+10. `enable_google_ads_campaign` only if the user asked to go live.
 
 Remove a campaign: `execute_google_ads_mutate`, `resource_type: campaigns`, `operations: [{ remove: "customers/{cid}/campaigns/{id}" }]`. `execute_google_ads_mutate` also takes `validate_only: true` for a dry run.
 
@@ -35,6 +37,7 @@ Remove a campaign: `execute_google_ads_mutate`, `resource_type: campaigns`, `ope
 | Most clicks (affiliate links, no conversion tracking) | `TARGET_SPEND` | This is "Maximize clicks" |
 | Sales or leads | `MAXIMIZE_CONVERSIONS` | Only with working conversion tracking on the landing page; otherwise it optimises toward nothing |
 | Fixed cost per click | `MANUAL_CPC` | Set `cpc_bid_micros` on the ad group |
+| Show on page one as often as possible (awareness) | `TARGET_IMPRESSION_SHARE` | `create_google_ads_campaign` rejects it ("cpc_bid_ceiling_micros required", no parameter for it). Create as `MANUAL_CPC`, then `execute_google_ads_mutate` on `campaigns` with `update.targetImpressionShare { location, locationFractionMicros, cpcBidCeilingMicros }` and a matching `updateMask` |
 
 Performance Max goes through `create_google_ads_pmax_campaign` (needs images, long headlines, business name); not built into the web app yet.
 

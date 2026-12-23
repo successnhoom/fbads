@@ -9,7 +9,7 @@ import { Empty, ErrorBox, Loading, PageHeader } from "@/components/ui/misc";
 import { PolicyPanel } from "@/components/policy-panel";
 import { api, useFetch } from "@/lib/client";
 import { cn, fmtMoney } from "@/lib/utils";
-import { DESC_MAX, G_OBJECTIVES, HEADLINE_MAX, type GObjective, type GPlan, type GPlanRequest } from "@/lib/google/plan";
+import { CALLOUT_MAX, DESC_MAX, G_OBJECTIVES, HEADLINE_MAX, planTexts, type GAdGroup, type GObjective, type GPlan, type GPlanRequest } from "@/lib/google/plan";
 import { checkPolicy } from "@/lib/policy/rules";
 import type { GBilling, GCampaign, GCustomer, SearchCampaignResult } from "@/lib/google/client";
 
@@ -29,16 +29,17 @@ export default function GooglePage() {
   const [done, setDone] = useState<SearchCampaignResult | null>(null);
   const [busy, setBusy] = useState("");
   const planRef = useRef<HTMLDivElement>(null);
+  const [tab, setTab] = useState(0);
 
   const urlOk = /^https:\/\/\S+\.\S+/.test(form.finalUrl.trim());
   const missing = form.product.trim().length < 2 ? "พิมพ์ชื่อสินค้าก่อน" : !urlOk ? "ใส่ลิงก์หน้าปลายทาง (ขึ้นต้นด้วย https://)" : !(Number(form.dailyBudget) > 0) ? "ใส่งบต่อวัน" : "";
 
   const plan = async () => {
-    setPlanning(true); setPlanErr(""); setRes(null); setDone(null);
+    setPlanning(true); setPlanErr(""); setRes(null); setDone(null); setTab(0);
     try {
       const r = await api<{ plan: GPlan; request: GPlanRequest }>("/api/google/plan", { method: "POST", json: {
         product: form.product, details: form.details, finalUrl: form.finalUrl.trim(), objective: form.objective, dailyBudget: Number(form.dailyBudget),
-        maxCpc: form.objective === "manual" && Number(form.maxCpc) > 0 ? Number(form.maxCpc) : undefined,
+        maxCpc: (form.objective === "manual" || form.objective === "awareness") && Number(form.maxCpc) > 0 ? Number(form.maxCpc) : undefined,
         locations: form.locations.split(",").map((s) => s.trim()).filter(Boolean),
       } });
       setRes(r);
@@ -48,10 +49,16 @@ export default function GooglePage() {
 
   const edit = (patch: Partial<GPlan>) => setRes((r) => (r ? { ...r, plan: { ...r.plan, ...patch } } : r));
   const p = res?.plan;
-  const policy = p ? checkPolicy([...p.headlines, ...p.descriptions, ...p.keywords.map((k) => k.text)].join("\n")) : null;
-  const tooLong = p ? p.headlines.some((h) => h.length > HEADLINE_MAX) || p.descriptions.some((d) => d.length > DESC_MAX) : false;
-  const filled = p ? { h: p.headlines.filter((h) => h.trim()).length, d: p.descriptions.filter((d) => d.trim()).length } : { h: 0, d: 0 };
-  const blocker = !p ? "" : policy?.verdict === "block" ? "ข้อความผิดกฎโฆษณา" : tooLong ? "มีข้อความยาวเกินกำหนด" : filled.h < 3 ? "ต้องมีพาดหัวอย่างน้อย 3 แบบ" : filled.d < 2 ? "ต้องมีคำอธิบายอย่างน้อย 2 แบบ" : !p.keywords.length ? "ต้องมีคีย์เวิร์ดอย่างน้อย 1 คำ" : "";
+  const g = p?.adGroups[Math.min(tab, p.adGroups.length - 1)];
+  const editGroup = (patch: Partial<GAdGroup>) => p && g && edit({ adGroups: p.adGroups.map((x) => (x === g ? { ...x, ...patch } : x)) });
+  const policy = p ? checkPolicy(planTexts(p).join("\n")) : null;
+  const groupIssue = (x: GAdGroup) =>
+    x.headlines.some((h) => h.length > HEADLINE_MAX) || x.descriptions.some((d) => d.length > DESC_MAX) ? "มีข้อความยาวเกินกำหนด"
+      : x.headlines.filter((h) => h.trim()).length < 3 ? "ต้องมีพาดหัวอย่างน้อย 3 แบบ"
+      : x.descriptions.filter((d) => d.trim()).length < 2 ? "ต้องมีคำอธิบายอย่างน้อย 2 แบบ"
+      : !x.keywords.length ? "ต้องมีคีย์เวิร์ดอย่างน้อย 1 คำ" : "";
+  const bad = p?.adGroups.find((x) => groupIssue(x));
+  const blocker = !p ? "" : policy?.verdict === "block" ? "ข้อความผิดกฎโฆษณา" : bad ? `กลุ่ม "${bad.name}": ${groupIssue(bad)}` : p.callouts.some((c) => c.length > CALLOUT_MAX) ? "ข้อความเสริมยาวเกินกำหนด" : "";
 
   const launch = async (status: "PAUSED" | "ENABLED") => {
     if (!res || blocker) return;
@@ -61,7 +68,7 @@ export default function GooglePage() {
     if (!confirm(msg)) return;
     setLaunching(true);
     try {
-      const clean = { ...res.plan, headlines: res.plan.headlines.filter((h) => h.trim()), descriptions: res.plan.descriptions.filter((d) => d.trim()), policy: undefined };
+      const clean = { ...res.plan, adGroups: res.plan.adGroups.map((x) => ({ ...x, headlines: x.headlines.filter((h) => h.trim()), descriptions: x.descriptions.filter((d) => d.trim()) })), callouts: res.plan.callouts.filter((c) => c.trim()), policy: undefined, page: undefined };
       const r = await api<SearchCampaignResult>("/api/google/launch", { method: "POST", json: { request: res.request, plan: clean, status } });
       setDone(r);
       toast.success(status === "ENABLED" ? "สร้างและเปิดโฆษณาแล้ว" : "สร้างโฆษณาแล้ว (ยังหยุดอยู่)");
@@ -137,7 +144,7 @@ export default function GooglePage() {
           <Field label="สินค้าหรือบริการ *"><Input value={form.product} onChange={(e) => setForm({ ...form, product: e.target.value })} placeholder="เช่น ไฟฉายจิ๋วพกพา" /></Field>
           <Field label="จุดขาย ราคา โปรโมชัน (AI จะใช้เฉพาะข้อมูลที่ให้ ไม่แต่งเอง)"><Textarea rows={3} value={form.details} onChange={(e) => setForm({ ...form, details: e.target.value })} placeholder="เช่น ชาร์จ USB, กันน้ำ, ราคา 199 บาท, ส่งฟรี" /></Field>
           <Field label="ลิงก์หน้าปลายทาง *"><Input value={form.finalUrl} onChange={(e) => setForm({ ...form, finalUrl: e.target.value })} placeholder="https://... (ใช้ลิงก์หน้าคั่นของเราได้)" /></Field>
-          <Field label="จุดประสงค์">
+          <Field label="วัตถุประสงค์ของแคมเปญ">
             <Select value={form.objective} onChange={(e) => setForm({ ...form, objective: e.target.value as GObjective })}>
               {(Object.keys(G_OBJECTIVES) as GObjective[]).map((k) => <option key={k} value={k}>{G_OBJECTIVES[k].label}</option>)}
             </Select>
@@ -145,7 +152,7 @@ export default function GooglePage() {
           </Field>
           <div className="grid grid-cols-2 gap-3">
             <Field label={`งบต่อวัน (${cur})`}><Input type="number" min={1} value={form.dailyBudget} onChange={(e) => setForm({ ...form, dailyBudget: e.target.value })} /></Field>
-            {form.objective === "manual" && <Field label="ราคาสูงสุดต่อคลิก"><Input type="number" min={0.1} step={0.1} value={form.maxCpc} onChange={(e) => setForm({ ...form, maxCpc: e.target.value })} /></Field>}
+            {(form.objective === "manual" || form.objective === "awareness") && <Field label={form.objective === "awareness" ? "เพดานราคาต่อคลิก" : "ราคาสูงสุดต่อคลิก"}><Input type="number" min={0.1} step={0.1} value={form.maxCpc} onChange={(e) => setForm({ ...form, maxCpc: e.target.value })} /></Field>}
           </div>
           <Field label="พื้นที่ (เว้นว่าง = ทั้งประเทศไทย)"><Input value={form.locations} onChange={(e) => setForm({ ...form, locations: e.target.value })} placeholder="เช่น Chiang Mai, Bangkok (คั่นด้วยจุลภาค)" /></Field>
           <Button className="w-full" onClick={plan} disabled={planning || !!missing}><Sparkles /> {planning ? "AI กำลังวางแผน... (ไม่เกิน 1 นาที)" : "ให้ AI วางแผนโฆษณา"}</Button>
@@ -161,28 +168,47 @@ export default function GooglePage() {
               <Input value={p.campaignName} onChange={(e) => edit({ campaignName: e.target.value })} />
               <p className="text-xs text-muted-foreground">{p.why}</p>
 
-              <div>
-                <div className="mb-1 text-xs font-medium">คีย์เวิร์ด ({p.keywords.length})</div>
-                <div className="flex flex-wrap gap-1.5">
-                  {p.keywords.map((k, i) => (
-                    <span key={i} className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2 py-1 text-xs">
-                      {k.text} <span className="text-muted-foreground">· {MATCH_TH[k.matchType]}{k.searches ? ` · ${k.searches.toLocaleString("th-TH")}/เดือน` : ""}</span>
-                      <button aria-label="ลบ" onClick={() => edit({ keywords: p.keywords.filter((_, j) => j !== i) })}><X className="h-3 w-3" /></button>
-                    </span>
-                  ))}
-                </div>
-                {!!p.negatives.length && <div className="mt-2 text-xs text-muted-foreground">คำกันออก: {p.negatives.join(", ")}</div>}
-              </div>
+              {p.page?.title && <div className="rounded-xl bg-white/5 px-3 py-2 text-xs text-muted-foreground">หน้าปลายทางที่อ่านได้: {p.page.title}</div>}
 
-              <div className="rounded-xl bg-white p-3 text-black" data-preview>
-                <div className="text-[11px] text-gray-600"><b>สปอนเซอร์</b> · {(() => { try { return new URL(res.request.finalUrl).hostname; } catch { return ""; } })()}{p.path1 ? `/${p.path1}` : ""}{p.path2 ? `/${p.path2}` : ""}</div>
-                <div className="text-base leading-snug text-blue-800">{p.headlines.filter((h) => h.trim()).slice(0, 3).join(" | ")}</div>
-                <div className="text-xs text-gray-700">{p.descriptions.filter((d) => d.trim()).slice(0, 2).join(" ")}</div>
+              <div className="flex flex-wrap items-center gap-1.5" data-groups>
+                {p.adGroups.map((x, i) => (
+                  <span key={i} className={cn("inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs", x === g ? "border-violet-400 bg-violet-500/20 text-white" : "border-white/10 text-muted-foreground", groupIssue(x) && "border-red-400/60")}>
+                    <button onClick={() => setTab(i)}>กลุ่ม {i + 1}: {x.name}</button>
+                    {p.adGroups.length > 1 && <button aria-label="ลบกลุ่ม" onClick={() => { if (confirm(`ลบกลุ่ม "${x.name}" ?`)) { edit({ adGroups: p.adGroups.filter((_, j) => j !== i) }); setTab(0); } }}><X className="h-3 w-3" /></button>}
+                  </span>
+                ))}
               </div>
-              <p className="text-[11px] text-muted-foreground">ตัวอย่างหนึ่งแบบ Google จะสลับพาดหัวและคำอธิบายเองเพื่อหาชุดที่ได้ผลที่สุด</p>
+              <p className="text-[11px] text-muted-foreground">แต่ละกลุ่มคือหนึ่งเจตนาค้นหา คีย์เวิร์ดกับข้อความในกลุ่มเดียวกันพูดเรื่องเดียวกัน Google จึงให้คะแนนความเกี่ยวข้องสูงขึ้น</p>
 
-              <TextList label="พาดหัว" max={HEADLINE_MAX} limit={15} items={p.headlines} onChange={(headlines) => edit({ headlines })} />
-              <TextList label="คำอธิบาย" max={DESC_MAX} limit={4} items={p.descriptions} onChange={(descriptions) => edit({ descriptions })} />
+              {g && (
+                <>
+                  <div>
+                    <div className="mb-1 text-xs font-medium">คีย์เวิร์ด ({g.keywords.length})</div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {g.keywords.map((k, i) => (
+                        <span key={i} className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2 py-1 text-xs">
+                          {k.text} <span className="text-muted-foreground">· {MATCH_TH[k.matchType]}{k.searches ? ` · ${k.searches.toLocaleString("th-TH")}/เดือน` : ""}</span>
+                          <button aria-label="ลบ" onClick={() => editGroup({ keywords: g.keywords.filter((_, j) => j !== i) })}><X className="h-3 w-3" /></button>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl bg-white p-3 text-black" data-preview>
+                    <div className="text-[11px] text-gray-600"><b>สปอนเซอร์</b> · {(() => { try { return new URL(res.request.finalUrl).hostname; } catch { return ""; } })()}{p.path1 ? `/${p.path1}` : ""}{p.path2 ? `/${p.path2}` : ""}</div>
+                    <div className="text-base leading-snug text-blue-800">{g.headlines.filter((h) => h.trim()).slice(0, 3).join(" | ")}</div>
+                    <div className="text-xs text-gray-700">{g.descriptions.filter((d) => d.trim()).slice(0, 2).join(" ")}</div>
+                    {!!p.callouts.filter((c) => c.trim()).length && <div className="mt-0.5 text-xs text-gray-700">{p.callouts.filter((c) => c.trim()).slice(0, 4).join(" · ")}</div>}
+                  </div>
+                  <p className="text-[11px] text-muted-foreground">ตัวอย่างหนึ่งแบบ Google จะสลับพาดหัวและคำอธิบายเองเพื่อหาชุดที่ได้ผลที่สุด</p>
+
+                  <TextList label="พาดหัว" max={HEADLINE_MAX} limit={15} items={g.headlines} onChange={(headlines) => editGroup({ headlines })} />
+                  <TextList label="คำอธิบาย" max={DESC_MAX} limit={4} items={g.descriptions} onChange={(descriptions) => editGroup({ descriptions })} />
+                </>
+              )}
+
+              <TextList label="ข้อความเสริมใต้โฆษณา (ใช้กับทุกกลุ่ม ใส่เฉพาะเรื่องจริง เช่น ส่งฟรี)" max={CALLOUT_MAX} limit={6} items={p.callouts} onChange={(callouts) => edit({ callouts })} />
+              {!!p.negatives.length && <div className="text-xs text-muted-foreground">คำกันออก: {p.negatives.join(", ")}</div>}
 
               <div className="text-xs"><b>คาดหวัง:</b> {p.expectation}</div>
               {p.warnings.map((w, i) => <div key={i} className="rounded-xl border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-100">⚠️ {w}</div>)}
@@ -191,7 +217,7 @@ export default function GooglePage() {
 
               {done ? (
                 <div className="rounded-xl border border-emerald-400/30 bg-emerald-500/10 p-3 text-xs" data-done>
-                  ✅ สร้างแล้ว สถานะ {done.status === "ENABLED" ? "เปิด (รอ Google ตรวจ)" : "หยุดอยู่"} · แคมเปญ {done.campaignId} · คีย์เวิร์ด {done.keywordsCreated} คำ
+                  ✅ สร้างแล้ว สถานะ {done.status === "ENABLED" ? "เปิด (รอ Google ตรวจ)" : "หยุดอยู่"} · แคมเปญ {done.campaignId} · {done.adGroupIds.length} กลุ่ม · คีย์เวิร์ด {done.keywordsCreated} คำ
                   {done.warnings.map((w, i) => <div key={i} className="mt-1 text-amber-100">⚠️ {w}</div>)}
                 </div>
               ) : (

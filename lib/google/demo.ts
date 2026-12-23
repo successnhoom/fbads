@@ -23,6 +23,6 @@ export class GoogleAdsDemo extends GoogleAdsClient {
   async createSearchCampaign(_c: string, p: SearchCampaignInput): Promise<SearchCampaignResult> {
     const id = `g${Date.now()}`;
     state.unshift({ id, name: p.name, status: p.status, type: "SEARCH", dailyBudget: p.dailyBudget, impressions: 0, clicks: 0, cost: 0, conversions: 0, ctr: 0, cpc: 0 });
-    return { campaignId: id, adGroupId: `${id}-ag`, adId: `${id}-ad`, status: p.status, keywordsCreated: p.keywords.length, warnings: [] };
+    return { campaignId: id, adGroupIds: p.adGroups.map((_, i) => `${id}-ag${i}`), adIds: p.adGroups.map((_, i) => `${id}-ad${i}`), status: p.status, keywordsCreated: p.adGroups.reduce((s, g) => s + g.keywords.length, 0), warnings: [] };
   }
 }
